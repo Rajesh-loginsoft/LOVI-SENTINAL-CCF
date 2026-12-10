@@ -7,11 +7,15 @@
   "parameters": {
     "workspaceName": {
       "type": "string",
-      "metadata": { "description": "Log Analytics workspace with Microsoft Sentinel. Deploy into that workspace's resource group." }
+      "metadata": {
+        "description": "Log Analytics workspace with Microsoft Sentinel. Deploy into that workspace's resource group."
+      }
     },
     "keyVaultName": {
       "type": "string",
-      "metadata": { "description": "Existing Key Vault that holds lovi-username, lovi-password and lovi-org-id (created by tokenRenewal.json)." }
+      "metadata": {
+        "description": "Existing Key Vault that holds lovi-username, lovi-password and lovi-org-id (created by tokenRenewal.json)."
+      }
     },
     "location": {
       "type": "string",
@@ -24,22 +28,30 @@
     "loviBaseUrl": {
       "type": "string",
       "defaultValue": "https://api.loginsoft.com/vi/client/v1",
-      "metadata": { "description": "LOVI API base URL, no trailing slash." }
+      "metadata": {
+        "description": "LOVI API base URL, no trailing slash."
+      }
     },
     "maxCves": {
       "type": "int",
       "defaultValue": 20,
-      "metadata": { "description": "Most CVE IDs sent to LOVI per incident." }
+      "metadata": {
+        "description": "Most CVE IDs sent to LOVI per incident."
+      }
     },
     "maxEuvd": {
       "type": "int",
       "defaultValue": 5,
-      "metadata": { "description": "Most EUVD IDs looked up (one call each) per incident." }
+      "metadata": {
+        "description": "Most EUVD IDs looked up (one call each) per incident."
+      }
     },
     "maxCampaigns": {
       "type": "int",
       "defaultValue": 3,
-      "metadata": { "description": "Most ransomware campaign profiles (system41/tid) looked up per incident." }
+      "metadata": {
+        "description": "Most ransomware campaign profiles (system41/tid) looked up per incident."
+      }
     }
   },
   "variables": {
@@ -64,7 +76,9 @@
         "displayName": "[variables('connectionName')]",
         "customParameterValues": {},
         "parameterValueType": "Alternative",
-        "api": { "id": "[variables('sentinelApiId')]" }
+        "api": {
+          "id": "[variables('sentinelApiId')]"
+        }
       }
     },
     {
@@ -72,9 +86,15 @@
       "apiVersion": "2019-05-01",
       "name": "[parameters('playbookName')]",
       "location": "[parameters('location')]",
-      "identity": { "type": "SystemAssigned" },
-      "dependsOn": [ "[variables('connId')]" ],
-      "tags": { "hidden-SentinelTemplateName": "LOVI-Incident-Enrichment" },
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "dependsOn": [
+        "[variables('connId')]"
+      ],
+      "tags": {
+        "hidden-SentinelTemplateName": "LOVI-Incident-Enrichment"
+      },
       "properties": {
         "state": "Enabled",
         "parameters": {
@@ -84,34 +104,70 @@
                 "connectionId": "[variables('connId')]",
                 "connectionName": "[variables('connectionName')]",
                 "id": "[variables('sentinelApiId')]",
-                "connectionProperties": { "authentication": { "type": "ManagedServiceIdentity" } }
+                "connectionProperties": {
+                  "authentication": {
+                    "type": "ManagedServiceIdentity"
+                  }
+                }
               }
             }
           },
-          "vaultUri": { "value": "[concat('https://', parameters('keyVaultName'), '.vault.azure.net/')]" },
-          "loviBaseUrl": { "value": "[parameters('loviBaseUrl')]" },
-          "maxCves": { "value": "[parameters('maxCves')]" },
-          "maxEuvd": { "value": "[parameters('maxEuvd')]" },
-          "maxCampaigns": { "value": "[parameters('maxCampaigns')]" }
+          "vaultUri": {
+            "value": "[concat('https://', parameters('keyVaultName'), '.vault.azure.net/')]"
+          },
+          "loviBaseUrl": {
+            "value": "[parameters('loviBaseUrl')]"
+          },
+          "maxCves": {
+            "value": "[parameters('maxCves')]"
+          },
+          "maxEuvd": {
+            "value": "[parameters('maxEuvd')]"
+          },
+          "maxCampaigns": {
+            "value": "[parameters('maxCampaigns')]"
+          }
         },
         "definition": {
           "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
           "contentVersion": "1.0.0.0",
           "parameters": {
-            "$connections": { "type": "Object", "defaultValue": {} },
-            "vaultUri": { "type": "String" },
-            "loviBaseUrl": { "type": "String" },
-            "maxCves": { "type": "Int" },
-            "maxEuvd": { "type": "Int" },
-            "maxCampaigns": { "type": "Int" },
-            "sentinelApiVersion": { "type": "String", "defaultValue": "2023-02-01" }
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "vaultUri": {
+              "type": "String"
+            },
+            "loviBaseUrl": {
+              "type": "String"
+            },
+            "maxCves": {
+              "type": "Int"
+            },
+            "maxEuvd": {
+              "type": "Int"
+            },
+            "maxCampaigns": {
+              "type": "Int"
+            },
+            "sentinelApiVersion": {
+              "type": "String",
+              "defaultValue": "2023-02-01"
+            }
           },
           "triggers": {
             "Microsoft_Sentinel_incident": {
               "type": "ApiConnectionWebhook",
               "inputs": {
-                "body": { "callback_url": "@{listCallbackUrl()}" },
-                "host": { "connection": { "name": "@parameters('$connections')['azuresentinel']['connectionId']" } },
+                "body": {
+                  "callback_url": "@{listCallbackUrl()}"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
                 "path": "/incident-creation"
               }
             }
@@ -120,47 +176,106 @@
             "Init_LoviCves": {
               "type": "InitializeVariable",
               "runAfter": {},
-              "inputs": { "variables": [ { "name": "LoviCves", "type": "array", "value": [] } ] }
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "LoviCves",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
             },
             "Init_CommentLines": {
               "type": "InitializeVariable",
-              "runAfter": { "Init_LoviCves": ["Succeeded"] },
-              "inputs": { "variables": [ { "name": "CommentLines", "type": "array", "value": [] } ] }
+              "runAfter": {
+                "Init_LoviCves": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CommentLines",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
             },
             "Init_Campaigns": {
               "type": "InitializeVariable",
-              "runAfter": { "Init_CommentLines": ["Succeeded"] },
-              "inputs": { "variables": [ { "name": "Campaigns", "type": "array", "value": [] } ] }
+              "runAfter": {
+                "Init_CommentLines": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "Campaigns",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
             },
             "Raw_incident_text": {
               "type": "Compose",
-              "runAfter": { "Init_Campaigns": ["Succeeded"] },
+              "runAfter": {
+                "Init_Campaigns": [
+                  "Succeeded"
+                ]
+              },
               "inputs": "@concat(coalesce(triggerBody()?['object']?['properties']?['title'], ''), ' ', coalesce(triggerBody()?['object']?['properties']?['description'], ''), ' ', string(coalesce(triggerBody()?['object']?['properties']?['Alerts'], json('[]'))))"
             },
             "Incident_text": {
               "type": "Compose",
-              "runAfter": { "Raw_incident_text": ["Succeeded"] },
+              "runAfter": {
+                "Raw_incident_text": [
+                  "Succeeded"
+                ]
+              },
               "inputs": "@take(outputs('Raw_incident_text'), 30000)"
             },
             "Find_IDs_query": {
               "type": "Compose",
-              "runAfter": { "Incident_text": ["Succeeded"] },
+              "runAfter": {
+                "Incident_text": [
+                  "Succeeded"
+                ]
+              },
               "inputs": "let t = toupper(base64_decode_tostring('@{base64(outputs('Incident_text'))}')); print id = extract_all(@'(CVE-\\d{4}-\\d{4,7}|EUVD-\\d{4}-\\d{4,7})', t) | mv-expand id to typeof(string) | distinct id | take 40"
             },
             "Find_IDs": {
               "type": "Http",
-              "runAfter": { "Find_IDs_query": ["Succeeded"] },
+              "runAfter": {
+                "Find_IDs_query": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "POST",
                 "uri": "https://api.loganalytics.io/v1/workspaces/@{triggerBody()?['workspaceId']}/query",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://api.loganalytics.io" },
-                "headers": { "Content-Type": "application/json" },
-                "body": { "query": "@{outputs('Find_IDs_query')}" }
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://api.loganalytics.io"
+                },
+                "headers": {
+                  "Content-Type": "application/json"
+                },
+                "body": {
+                  "query": "@{outputs('Find_IDs_query')}"
+                }
               }
             },
             "Select_IDs": {
               "type": "Select",
-              "runAfter": { "Find_IDs": ["Succeeded"] },
+              "runAfter": {
+                "Find_IDs": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "from": "@coalesce(body('Find_IDs')?['tables']?[0]?['rows'], json('[]'))",
                 "select": "@string(item()[0])"
@@ -168,75 +283,182 @@
             },
             "Filter_CVE_IDs": {
               "type": "Query",
-              "runAfter": { "Select_IDs": ["Succeeded"] },
-              "inputs": { "from": "@body('Select_IDs')", "where": "@startsWith(item(), 'CVE-')" }
+              "runAfter": {
+                "Select_IDs": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@body('Select_IDs')",
+                "where": "@startsWith(item(), 'CVE-')"
+              }
             },
             "Filter_EUVD_IDs": {
               "type": "Query",
-              "runAfter": { "Select_IDs": ["Succeeded"] },
-              "inputs": { "from": "@body('Select_IDs')", "where": "@startsWith(item(), 'EUVD-')" }
+              "runAfter": {
+                "Select_IDs": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@body('Select_IDs')",
+                "where": "@startsWith(item(), 'EUVD-')"
+              }
             },
             "Any_IDs_found": {
               "type": "If",
-              "runAfter": { "Filter_CVE_IDs": ["Succeeded"], "Filter_EUVD_IDs": ["Succeeded"] },
-              "expression": { "and": [ { "equals": ["@length(body('Select_IDs'))", 0] } ] },
+              "runAfter": {
+                "Filter_CVE_IDs": [
+                  "Succeeded"
+                ],
+                "Filter_EUVD_IDs": [
+                  "Succeeded"
+                ]
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@length(body('Select_IDs'))",
+                      0
+                    ]
+                  }
+                ]
+              },
               "actions": {
                 "No_IDs_nothing_to_do": {
                   "type": "Terminate",
-                  "inputs": { "runStatus": "Succeeded" }
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
                 }
               },
-              "else": { "actions": {} }
+              "else": {
+                "actions": {}
+              }
             },
             "Get_username": {
               "type": "Http",
-              "runAfter": { "Any_IDs_found": ["Succeeded"] },
+              "runAfter": {
+                "Any_IDs_found": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "GET",
                 "uri": "@{parameters('vaultUri')}secrets/lovi-username?api-version=7.4",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://vault.azure.net"
+                }
               },
-              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "outputs"
+                  ]
+                }
+              }
             },
             "Get_password": {
               "type": "Http",
-              "runAfter": { "Any_IDs_found": ["Succeeded"] },
+              "runAfter": {
+                "Any_IDs_found": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "GET",
                 "uri": "@{parameters('vaultUri')}secrets/lovi-password?api-version=7.4",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://vault.azure.net"
+                }
               },
-              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "outputs"
+                  ]
+                }
+              }
             },
             "Get_org_id": {
               "type": "Http",
-              "runAfter": { "Any_IDs_found": ["Succeeded"] },
+              "runAfter": {
+                "Any_IDs_found": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "GET",
                 "uri": "@{parameters('vaultUri')}secrets/lovi-org-id?api-version=7.4",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://vault.azure.net"
+                }
               },
-              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "outputs"
+                  ]
+                }
+              }
             },
             "Login_to_LOVI": {
               "type": "Http",
-              "runAfter": { "Get_username": ["Succeeded"], "Get_password": ["Succeeded"], "Get_org_id": ["Succeeded"] },
+              "runAfter": {
+                "Get_username": [
+                  "Succeeded"
+                ],
+                "Get_password": [
+                  "Succeeded"
+                ],
+                "Get_org_id": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "POST",
                 "uri": "@{parameters('loviBaseUrl')}/login/",
-                "headers": { "Content-Type": "application/json", "Accept": "application/json", "baggage": "source=sentinel" },
+                "headers": {
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+                  "baggage": "source=sentinel"
+                },
                 "body": {
                   "username": "@{body('Get_username')?['value']}",
                   "password": "@{body('Get_password')?['value']}",
                   "org_id": "@{body('Get_org_id')?['value']}"
                 }
               },
-              "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } }
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
             },
             "Any_CVE_IDs": {
               "type": "If",
-              "runAfter": { "Login_to_LOVI": ["Succeeded"] },
-              "expression": { "and": [ { "greater": ["@length(body('Filter_CVE_IDs'))", 0] } ] },
+              "runAfter": {
+                "Login_to_LOVI": [
+                  "Succeeded"
+                ]
+              },
+              "expression": {
+                "and": [
+                  {
+                    "greater": [
+                      "@length(body('Filter_CVE_IDs'))",
+                      0
+                    ]
+                  }
+                ]
+              },
               "actions": {
                 "Search_CVEs": {
                   "type": "Http",
@@ -251,21 +473,44 @@
                     },
                     "body": "@take(body('Filter_CVE_IDs'), parameters('maxCves'))"
                   },
-                  "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } }
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
                 },
                 "Set_LoviCves": {
                   "type": "SetVariable",
-                  "runAfter": { "Search_CVEs": ["Succeeded"] },
-                  "inputs": { "name": "LoviCves", "value": "@coalesce(body('Search_CVEs'), json('[]'))" }
+                  "runAfter": {
+                    "Search_CVEs": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "LoviCves",
+                    "value": "@coalesce(body('Search_CVEs'), json('[]'))"
+                  }
                 }
               },
-              "else": { "actions": {} }
+              "else": {
+                "actions": {}
+              }
             },
             "For_each_EUVD": {
               "type": "Foreach",
-              "runAfter": { "Any_CVE_IDs": ["Succeeded"] },
+              "runAfter": {
+                "Any_CVE_IDs": [
+                  "Succeeded"
+                ]
+              },
               "foreach": "@take(body('Filter_EUVD_IDs'), parameters('maxEuvd'))",
-              "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
               "actions": {
                 "Search_EUVD": {
                   "type": "Http",
@@ -278,20 +523,41 @@
                       "Authorization": "Bearer @{body('Login_to_LOVI')?['access']}"
                     }
                   },
-                  "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } }
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
                 },
                 "Append_EUVD_result": {
                   "type": "AppendToArrayVariable",
-                  "runAfter": { "Search_EUVD": ["Succeeded"] },
-                  "inputs": { "name": "LoviCves", "value": "@body('Search_EUVD')" }
+                  "runAfter": {
+                    "Search_EUVD": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "LoviCves",
+                    "value": "@body('Search_EUVD')"
+                  }
                 }
               }
             },
             "For_each_CVE": {
               "type": "Foreach",
-              "runAfter": { "For_each_EUVD": ["Succeeded"] },
+              "runAfter": {
+                "For_each_EUVD": [
+                  "Succeeded"
+                ]
+              },
               "foreach": "@variables('LoviCves')",
-              "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
               "actions": {
                 "Select_actors": {
                   "type": "Select",
@@ -323,7 +589,11 @@
                 },
                 "Select_ransomware_campaigns": {
                   "type": "Select",
-                  "runAfter": { "Filter_ransomware_malware": ["Succeeded"] },
+                  "runAfter": {
+                    "Filter_ransomware_malware": [
+                      "Succeeded"
+                    ]
+                  },
                   "inputs": {
                     "from": "@body('Filter_ransomware_malware')",
                     "select": "@first(union(coalesce(item()?['malware_campaigns'], json('[]')), createArray(setProperty(json('{}'), 'tid_campaign_name', ''))))?['tid_campaign_name']"
@@ -331,36 +601,82 @@
                 },
                 "Merge_campaigns": {
                   "type": "Compose",
-                  "runAfter": { "Select_ransomware_campaigns": ["Succeeded"] },
+                  "runAfter": {
+                    "Select_ransomware_campaigns": [
+                      "Succeeded"
+                    ]
+                  },
                   "inputs": "@union(variables('Campaigns'), body('Select_ransomware_campaigns'))"
                 },
                 "Set_campaigns": {
                   "type": "SetVariable",
-                  "runAfter": { "Merge_campaigns": ["Succeeded"] },
-                  "inputs": { "name": "Campaigns", "value": "@outputs('Merge_campaigns')" }
+                  "runAfter": {
+                    "Merge_campaigns": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "Campaigns",
+                    "value": "@outputs('Merge_campaigns')"
+                  }
                 },
                 "CVE_line": {
                   "type": "Compose",
-                  "runAfter": { "Select_actors": ["Succeeded"], "Select_malware": ["Succeeded"], "Select_TTPs": ["Succeeded"], "Set_campaigns": ["Succeeded"] },
+                  "runAfter": {
+                    "Select_actors": [
+                      "Succeeded"
+                    ],
+                    "Select_malware": [
+                      "Succeeded"
+                    ],
+                    "Select_TTPs": [
+                      "Succeeded"
+                    ],
+                    "Set_campaigns": [
+                      "Succeeded"
+                    ]
+                  },
                   "inputs": "@concat('<b>', coalesce(items('For_each_CVE')?['cve_id'], '?'), '</b> - ', coalesce(items('For_each_CVE')?['lovi_threat_priority'], 'n/a'), ' / ', coalesce(items('For_each_CVE')?['lovi_threat_recommendation'], 'n/a'), '<br>EPSS ', string(coalesce(items('For_each_CVE')?['epss'], 'n/a')), ' | CVSS v3 ', string(coalesce(items('For_each_CVE')?['cvss_v3'], 'n/a')), ' | CISA KEV: ', if(empty(coalesce(items('For_each_CVE')?['cisa']?['date_added'], '')), 'No', concat('Yes (added ', coalesce(items('For_each_CVE')?['cisa']?['date_added'], ''), ')')), ' | Exploited in wild: ', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Exploited in wild'), 'Yes', 'No'), ' | Ransomware: ', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Ransomware'), 'Yes', 'No'), '<br>Threat actors: ', if(empty(body('Select_actors')), 'none', join(take(body('Select_actors'), 8), ', ')), '<br>Malware: ', if(empty(body('Select_malware')), 'none', join(take(body('Select_malware'), 8), ', ')), '<br>ATT&CK: ', if(empty(body('Select_TTPs')), 'none', join(take(body('Select_TTPs'), 10), ', ')), '<br>First fixed version: ', first(split(coalesce(items('For_each_CVE')?['patch']?['fixed_versions'], 'n/a'), ',')))"
                 },
                 "Append_CVE_line": {
                   "type": "AppendToArrayVariable",
-                  "runAfter": { "CVE_line": ["Succeeded"] },
-                  "inputs": { "name": "CommentLines", "value": "@outputs('CVE_line')" }
+                  "runAfter": {
+                    "CVE_line": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CommentLines",
+                    "value": "@outputs('CVE_line')"
+                  }
                 }
               }
             },
             "Filter_campaign_names": {
               "type": "Query",
-              "runAfter": { "For_each_CVE": ["Succeeded"] },
-              "inputs": { "from": "@variables('Campaigns')", "where": "@not(empty(item()))" }
+              "runAfter": {
+                "For_each_CVE": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@variables('Campaigns')",
+                "where": "@not(empty(item()))"
+              }
             },
             "For_each_campaign": {
               "type": "Foreach",
-              "runAfter": { "Filter_campaign_names": ["Succeeded"] },
+              "runAfter": {
+                "Filter_campaign_names": [
+                  "Succeeded"
+                ]
+              },
               "foreach": "@take(body('Filter_campaign_names'), parameters('maxCampaigns'))",
-              "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
               "actions": {
                 "Get_campaign_profile": {
                   "type": "Http",
@@ -373,17 +689,42 @@
                       "Authorization": "Bearer @{body('Login_to_LOVI')?['access']}"
                     }
                   },
-                  "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } }
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
                 },
                 "Profile": {
                   "type": "Compose",
-                  "runAfter": { "Get_campaign_profile": ["Succeeded"] },
+                  "runAfter": {
+                    "Get_campaign_profile": [
+                      "Succeeded"
+                    ]
+                  },
                   "inputs": "@first(union(coalesce(body('Get_campaign_profile')?['results'], json('[]')), createArray(json('{}'))))"
                 },
                 "Profile_found": {
                   "type": "If",
-                  "runAfter": { "Profile": ["Succeeded"] },
-                  "expression": { "and": [ { "not": { "equals": ["@coalesce(outputs('Profile')?['tid_campaign_name'], '')", ""] } } ] },
+                  "runAfter": {
+                    "Profile": [
+                      "Succeeded"
+                    ]
+                  },
+                  "expression": {
+                    "and": [
+                      {
+                        "not": {
+                          "equals": [
+                            "@coalesce(outputs('Profile')?['tid_campaign_name'], '')",
+                            ""
+                          ]
+                        }
+                      }
+                    ]
+                  },
                   "actions": {
                     "Filter_used_techniques": {
                       "type": "Query",
@@ -394,8 +735,15 @@
                     },
                     "Select_technique_ids": {
                       "type": "Select",
-                      "runAfter": { "Filter_used_techniques": ["Succeeded"] },
-                      "inputs": { "from": "@body('Filter_used_techniques')", "select": "@item()?['techniqueID']" }
+                      "runAfter": {
+                        "Filter_used_techniques": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "from": "@body('Filter_used_techniques')",
+                        "select": "@item()?['techniqueID']"
+                      }
                     },
                     "Select_campaign_actors": {
                       "type": "Select",
@@ -406,32 +754,61 @@
                     },
                     "Campaign_line": {
                       "type": "Compose",
-                      "runAfter": { "Select_technique_ids": ["Succeeded"], "Select_campaign_actors": ["Succeeded"] },
+                      "runAfter": {
+                        "Select_technique_ids": [
+                          "Succeeded"
+                        ],
+                        "Select_campaign_actors": [
+                          "Succeeded"
+                        ]
+                      },
                       "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), '<br>Notes: ', take(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], ''), 300), '...<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
                     },
                     "Append_campaign_line": {
                       "type": "AppendToArrayVariable",
-                      "runAfter": { "Campaign_line": ["Succeeded"] },
-                      "inputs": { "name": "CommentLines", "value": "@outputs('Campaign_line')" }
+                      "runAfter": {
+                        "Campaign_line": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CommentLines",
+                        "value": "@outputs('Campaign_line')"
+                      }
                     }
                   },
-                  "else": { "actions": {} }
+                  "else": {
+                    "actions": {}
+                  }
                 }
               }
             },
             "Comment_text": {
               "type": "Compose",
-              "runAfter": { "For_each_campaign": ["Succeeded"] },
+              "runAfter": {
+                "For_each_campaign": [
+                  "Succeeded"
+                ]
+              },
               "inputs": "@concat('<b>LOVI enrichment</b> (', string(length(variables('LoviCves'))), ' CVEs)<hr>', join(variables('CommentLines'), '<hr>'))"
             },
             "Add_comment": {
               "type": "Http",
-              "runAfter": { "Comment_text": ["Succeeded"] },
+              "runAfter": {
+                "Comment_text": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "PUT",
                 "uri": "https://management.azure.com@{triggerBody()?['object']?['id']}/comments/@{guid()}?api-version=@{parameters('sentinelApiVersion')}",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" },
-                "headers": { "Content-Type": "application/json" },
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://management.azure.com/"
+                },
+                "headers": {
+                  "Content-Type": "application/json"
+                },
                 "body": {
                   "properties": {
                     "message": "@{take(outputs('Comment_text'), 29000)}"
@@ -441,62 +818,142 @@
             },
             "Filter_exploited": {
               "type": "Query",
-              "runAfter": { "For_each_campaign": ["Succeeded"] },
-              "inputs": { "from": "@variables('LoviCves')", "where": "@contains(string(coalesce(item()?['lovi_threat_score_tags'], json('[]'))), 'Exploited in wild')" }
+              "runAfter": {
+                "For_each_campaign": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@variables('LoviCves')",
+                "where": "@contains(string(coalesce(item()?['lovi_threat_score_tags'], json('[]'))), 'Exploited in wild')"
+              }
             },
             "Filter_KEV": {
               "type": "Query",
-              "runAfter": { "For_each_campaign": ["Succeeded"] },
-              "inputs": { "from": "@variables('LoviCves')", "where": "@not(empty(coalesce(item()?['cisa']?['date_added'], '')))" }
+              "runAfter": {
+                "For_each_campaign": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@variables('LoviCves')",
+                "where": "@not(empty(coalesce(item()?['cisa']?['date_added'], '')))"
+              }
             },
             "Filter_ransomware": {
               "type": "Query",
-              "runAfter": { "For_each_campaign": ["Succeeded"] },
-              "inputs": { "from": "@variables('LoviCves')", "where": "@contains(string(coalesce(item()?['lovi_threat_score_tags'], json('[]'))), 'Ransomware')" }
+              "runAfter": {
+                "For_each_campaign": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@variables('LoviCves')",
+                "where": "@contains(string(coalesce(item()?['lovi_threat_score_tags'], json('[]'))), 'Ransomware')"
+              }
             },
             "Filter_very_high": {
               "type": "Query",
-              "runAfter": { "For_each_campaign": ["Succeeded"] },
-              "inputs": { "from": "@variables('LoviCves')", "where": "@equals(coalesce(item()?['lovi_threat_priority'], ''), 'Very High Priority')" }
+              "runAfter": {
+                "For_each_campaign": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@variables('LoviCves')",
+                "where": "@equals(coalesce(item()?['lovi_threat_priority'], ''), 'Very High Priority')"
+              }
             },
             "Label_names": {
               "type": "Compose",
-              "runAfter": { "Filter_exploited": ["Succeeded"], "Filter_KEV": ["Succeeded"], "Filter_ransomware": ["Succeeded"], "Filter_very_high": ["Succeeded"] },
+              "runAfter": {
+                "Filter_exploited": [
+                  "Succeeded"
+                ],
+                "Filter_KEV": [
+                  "Succeeded"
+                ],
+                "Filter_ransomware": [
+                  "Succeeded"
+                ],
+                "Filter_very_high": [
+                  "Succeeded"
+                ]
+              },
               "inputs": "@createArray('LOVI-Enriched', if(empty(body('Filter_exploited')), '', 'LOVI-Exploited'), if(empty(body('Filter_KEV')), '', 'LOVI-KEV'), if(empty(body('Filter_ransomware')), '', 'LOVI-Ransomware'), if(empty(body('Filter_very_high')), '', 'LOVI-VeryHighPriority'))"
             },
             "Filter_label_names": {
               "type": "Query",
-              "runAfter": { "Label_names": ["Succeeded"] },
-              "inputs": { "from": "@outputs('Label_names')", "where": "@not(empty(item()))" }
+              "runAfter": {
+                "Label_names": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@outputs('Label_names')",
+                "where": "@not(empty(item()))"
+              }
             },
             "Select_labels": {
               "type": "Select",
-              "runAfter": { "Filter_label_names": ["Succeeded"] },
+              "runAfter": {
+                "Filter_label_names": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "from": "@body('Filter_label_names')",
-                "select": { "labelName": "@item()", "labelType": "User" }
+                "select": {
+                  "labelName": "@item()",
+                  "labelType": "User"
+                }
               }
             },
             "Get_incident": {
               "type": "Http",
-              "runAfter": { "Select_labels": ["Succeeded"] },
+              "runAfter": {
+                "Select_labels": [
+                  "Succeeded"
+                ],
+                "Add_comment": [
+                  "Succeeded",
+                  "Failed"
+                ]
+              },
               "inputs": {
                 "method": "GET",
                 "uri": "https://management.azure.com@{triggerBody()?['object']?['id']}?api-version=@{parameters('sentinelApiVersion')}",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://management.azure.com/"
+                }
               }
             },
             "Add_labels": {
               "type": "Http",
-              "runAfter": { "Get_incident": ["Succeeded"] },
+              "runAfter": {
+                "Get_incident": [
+                  "Succeeded"
+                ]
+              },
               "inputs": {
                 "method": "PUT",
                 "uri": "https://management.azure.com@{triggerBody()?['object']?['id']}?api-version=@{parameters('sentinelApiVersion')}",
-                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" },
-                "headers": { "Content-Type": "application/json" },
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://management.azure.com/"
+                },
+                "headers": {
+                  "Content-Type": "application/json"
+                },
                 "body": {
                   "etag": "@{body('Get_incident')?['etag']}",
                   "properties": "@setProperty(body('Get_incident')?['properties'], 'labels', union(coalesce(body('Get_incident')?['properties']?['labels'], json('[]')), body('Select_labels')))"
+                },
+                "retryPolicy": {
+                  "type": "fixed",
+                  "count": 3,
+                  "interval": "PT10S"
                 }
               }
             }
@@ -510,7 +967,9 @@
       "apiVersion": "2022-04-01",
       "name": "[guid(variables('kvId'), variables('laId'), variables('kvSecretsUser'))]",
       "scope": "[concat('Microsoft.KeyVault/vaults/', parameters('keyVaultName'))]",
-      "dependsOn": [ "[variables('laId')]" ],
+      "dependsOn": [
+        "[variables('laId')]"
+      ],
       "properties": {
         "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUser'))]",
         "principalId": "[reference(variables('laId'), '2019-05-01', 'full').identity.principalId]",
@@ -523,7 +982,9 @@
       "apiVersion": "2022-04-01",
       "name": "[guid(variables('wsId'), variables('laId'), variables('sentinelResponder'))]",
       "scope": "[concat('Microsoft.OperationalInsights/workspaces/', parameters('workspaceName'))]",
-      "dependsOn": [ "[variables('laId')]" ],
+      "dependsOn": [
+        "[variables('laId')]"
+      ],
       "properties": {
         "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('sentinelResponder'))]",
         "principalId": "[reference(variables('laId'), '2019-05-01', 'full').identity.principalId]",
@@ -536,7 +997,9 @@
       "apiVersion": "2022-04-01",
       "name": "[guid(variables('wsId'), variables('laId'), variables('logAnalyticsReader'))]",
       "scope": "[concat('Microsoft.OperationalInsights/workspaces/', parameters('workspaceName'))]",
-      "dependsOn": [ "[variables('laId')]" ],
+      "dependsOn": [
+        "[variables('laId')]"
+      ],
       "properties": {
         "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('logAnalyticsReader'))]",
         "principalId": "[reference(variables('laId'), '2019-05-01', 'full').identity.principalId]",
@@ -546,6 +1009,9 @@
     }
   ],
   "outputs": {
-    "playbookName": { "type": "string", "value": "[parameters('playbookName')]" }
+    "playbookName": {
+      "type": "string",
+      "value": "[parameters('playbookName')]"
+    }
   }
 }
