@@ -16,6 +16,7 @@
 ## Files
 | File | Purpose |
 |---|---|
+| `mainTemplate_all.json` | **All in one**: connector (l2) + Key Vault/token renewal + enrichment playbook + optional automation rule, as nested deployments. Generate: `python3 -I build_template_all.py mainTemplate_all.json`. |
 | `mainTemplate_l2.json` | **The current connector template** (level 2, Connect button). Deploy with "Deploy a custom template". |
 | `build_template_l2.py` | Generates it: `python3 -I build_template_l2.py mainTemplate_l2.json` (reuses `build_template.py`). |
 | `tokenRenewal.json` | Key Vault + Logic App template for weekly token renewal. |
