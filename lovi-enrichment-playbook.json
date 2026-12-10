@@ -50,7 +50,14 @@
       "type": "int",
       "defaultValue": 3,
       "metadata": {
-        "description": "Most ransomware campaign profiles (system41/tid) looked up per incident."
+        "description": "Most campaigns shown in the comment (only those that list one of the incident's CVEs)."
+      }
+    },
+    "maxCampaignLookups": {
+      "type": "int",
+      "defaultValue": 8,
+      "metadata": {
+        "description": "Most campaign profiles (system41/tid) looked up per incident."
       }
     }
   },
@@ -126,6 +133,9 @@
           },
           "maxCampaigns": {
             "value": "[parameters('maxCampaigns')]"
+          },
+          "maxCampaignLookups": {
+            "value": "[parameters('maxCampaignLookups')]"
           }
         },
         "definition": {
@@ -154,6 +164,9 @@
             "sentinelApiVersion": {
               "type": "String",
               "defaultValue": "2023-02-01"
+            },
+            "maxCampaignLookups": {
+              "type": "Int"
             }
           },
           "triggers": {
@@ -223,7 +236,7 @@
             "Raw_incident_text": {
               "type": "Compose",
               "runAfter": {
-                "Init_Campaigns": [
+                "Init_Shown": [
                   "Succeeded"
                 ]
               },
@@ -671,7 +684,7 @@
                   "Succeeded"
                 ]
               },
-              "foreach": "@take(body('Filter_campaign_names'), parameters('maxCampaigns'))",
+              "foreach": "@take(body('Filter_campaign_names'), parameters('maxCampaignLookups'))",
               "runtimeConfiguration": {
                 "concurrency": {
                   "repetitions": 1
@@ -722,6 +735,18 @@
                             ""
                           ]
                         }
+                      },
+                      {
+                        "greater": [
+                          "@length(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')))",
+                          0
+                        ]
+                      },
+                      {
+                        "less": [
+                          "@variables('CampaignsShown')",
+                          "@parameters('maxCampaigns')"
+                        ]
                       }
                     ]
                   },
@@ -762,7 +787,7 @@
                           "Succeeded"
                         ]
                       },
-                      "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), '<br>Notes: ', take(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], ''), 300), '...<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
+                      "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), if(empty(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], '')), '', concat('<br>Notes: ', take(outputs('Profile')?['tid_researcher_notes_campaign'], 300), '...')), '<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
                     },
                     "Append_campaign_line": {
                       "type": "AppendToArrayVariable",
@@ -774,6 +799,18 @@
                       "inputs": {
                         "name": "CommentLines",
                         "value": "@outputs('Campaign_line')"
+                      }
+                    },
+                    "Count_shown": {
+                      "type": "IncrementVariable",
+                      "runAfter": {
+                        "Append_campaign_line": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CampaignsShown",
+                        "value": 1
                       }
                     }
                   },
@@ -955,6 +992,23 @@
                   "count": 3,
                   "interval": "PT10S"
                 }
+              }
+            },
+            "Init_Shown": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_Campaigns": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CampaignsShown",
+                    "type": "integer",
+                    "value": 0
+                  }
+                ]
               }
             }
           },
