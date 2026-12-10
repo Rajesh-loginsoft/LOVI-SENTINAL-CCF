@@ -1,0 +1,252 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "LOVI token renewal: a Key Vault for the LOVI login secrets and a Logic App that logs in to LOVI weekly and updates the token on every LOVI CCF poller."
+  },
+  "parameters": {
+    "workspaceName": {
+      "type": "string",
+      "metadata": { "description": "Log Analytics workspace with Microsoft Sentinel and the LOVI connector. Deploy into that workspace's resource group." }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "adminObjectId": {
+      "type": "string",
+      "metadata": { "description": "Your Microsoft Entra object ID, so you can add the secrets. Get it in Cloud Shell: az ad signed-in-user show --query id -o tsv" }
+    },
+    "keyVaultName": {
+      "type": "string",
+      "defaultValue": "[concat('lovi-kv-', uniqueString(resourceGroup().id))]",
+      "maxLength": 24
+    },
+    "logicAppName": {
+      "type": "string",
+      "defaultValue": "lovi-token-renewal"
+    },
+    "loginUrl": {
+      "type": "string",
+      "defaultValue": "https://api.loginsoft.com/vi/client/v1/login/",
+      "metadata": { "description": "LOVI login endpoint. Body sent: {username, password, org_id}; token read from 'access'." }
+    },
+    "connectorDefinitionName": {
+      "type": "string",
+      "defaultValue": "LoviCCFDefinition",
+      "metadata": { "description": "Only pollers of this connector definition are updated." }
+    },
+    "firstRunTime": {
+      "type": "string",
+      "defaultValue": "[dateTimeAdd(utcNow(), 'PT1H')]",
+      "metadata": { "description": "First scheduled run (UTC); then weekly. You can also run it manually from the Logic App." }
+    }
+  },
+  "variables": {
+    "kvSecretsUser": "4633458b-17de-408a-b874-0445c86b69e6",
+    "kvSecretsOfficer": "b86a8fe4-44ce-4948-aee5-eccb2c155cd7",
+    "sentinelContributor": "ab8e14d6-4a74-4a29-9ba8-549422addade",
+    "kvId": "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]",
+    "laId": "[resourceId('Microsoft.Logic/workflows', parameters('logicAppName'))]",
+    "wsId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.KeyVault/vaults",
+      "apiVersion": "2023-07-01",
+      "name": "[parameters('keyVaultName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "tenantId": "[subscription().tenantId]",
+        "sku": { "family": "A", "name": "standard" },
+        "enableRbacAuthorization": true,
+        "enableSoftDelete": true,
+        "softDeleteRetentionInDays": 7,
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('logicAppName')]",
+      "location": "[parameters('location')]",
+      "identity": { "type": "SystemAssigned" },
+      "properties": {
+        "state": "Enabled",
+        "parameters": {
+          "vaultUri": { "value": "[concat('https://', parameters('keyVaultName'), '.vault.azure.net/')]" },
+          "workspaceResourceId": { "value": "[variables('wsId')]" },
+          "loginUrl": { "value": "[parameters('loginUrl')]" },
+          "connectorDefinitionName": { "value": "[parameters('connectorDefinitionName')]" }
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "vaultUri": { "type": "String" },
+            "workspaceResourceId": { "type": "String" },
+            "loginUrl": { "type": "String" },
+            "connectorDefinitionName": { "type": "String" },
+            "sentinelApiVersion": { "type": "String", "defaultValue": "2023-02-01-preview" }
+          },
+          "triggers": {
+            "Weekly": {
+              "type": "Recurrence",
+              "recurrence": { "frequency": "Week", "interval": 1, "startTime": "[parameters('firstRunTime')]" }
+            }
+          },
+          "actions": {
+            "Get_username": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "GET",
+                "uri": "@{parameters('vaultUri')}secrets/lovi-username?api-version=7.4",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+            },
+            "Get_password": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "GET",
+                "uri": "@{parameters('vaultUri')}secrets/lovi-password?api-version=7.4",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+            },
+            "Get_org_id": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "GET",
+                "uri": "@{parameters('vaultUri')}secrets/lovi-org-id?api-version=7.4",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+            },
+            "Login_to_LOVI": {
+              "type": "Http",
+              "runAfter": { "Get_username": ["Succeeded"], "Get_password": ["Succeeded"], "Get_org_id": ["Succeeded"] },
+              "inputs": {
+                "method": "POST",
+                "uri": "@parameters('loginUrl')",
+                "headers": { "Content-Type": "application/json", "Accept": "application/json", "baggage": "source=sentinel" },
+                "body": {
+                  "username": "@{body('Get_username')?['value']}",
+                  "password": "@{body('Get_password')?['value']}",
+                  "org_id": "@{body('Get_org_id')?['value']}"
+                }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } }
+            },
+            "List_data_connectors": {
+              "type": "Http",
+              "runAfter": { "Login_to_LOVI": ["Succeeded"] },
+              "inputs": {
+                "method": "GET",
+                "uri": "https://management.azure.com@{parameters('workspaceResourceId')}/providers/Microsoft.SecurityInsights/dataConnectors?api-version=@{parameters('sentinelApiVersion')}",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+            },
+            "Filter_LOVI_pollers": {
+              "type": "Query",
+              "runAfter": { "List_data_connectors": ["Succeeded"] },
+              "inputs": {
+                "from": "@body('List_data_connectors')?['value']",
+                "where": "@equals(item()?['properties']?['connectorDefinitionName'], parameters('connectorDefinitionName'))"
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } }
+            },
+            "Any_pollers_found": {
+              "type": "If",
+              "runAfter": { "Filter_LOVI_pollers": ["Succeeded"] },
+              "expression": { "and": [ { "greater": ["@length(body('Filter_LOVI_pollers'))", 0] } ] },
+              "actions": {
+                "For_each_poller": {
+                  "type": "Foreach",
+                  "foreach": "@body('Filter_LOVI_pollers')",
+                  "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+                  "actions": {
+                    "Update_token": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "PUT",
+                        "uri": "https://management.azure.com@{items('For_each_poller')?['id']}?api-version=@{parameters('sentinelApiVersion')}",
+                        "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" },
+                        "headers": { "Content-Type": "application/json" },
+                        "body": {
+                          "kind": "@{items('For_each_poller')?['kind']}",
+                          "etag": "@{items('For_each_poller')?['etag']}",
+                          "properties": "@setProperty(items('For_each_poller')?['properties'], 'auth', json(concat('{\"type\":\"APIKey\",\"ApiKey\":\"', body('Login_to_LOVI')?['access'], '\",\"ApiKeyName\":\"Authorization\",\"ApiKeyIdentifier\":\"Bearer\"}')))"
+                        }
+                      },
+                      "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "No_pollers_found": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": { "code": "NoLoviPollers", "message": "No LOVI pollers found. Is the connector connected?" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "outputs": {}
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(variables('kvId'), variables('laId'), variables('kvSecretsUser'))]",
+      "scope": "[concat('Microsoft.KeyVault/vaults/', parameters('keyVaultName'))]",
+      "dependsOn": [ "[variables('kvId')]", "[variables('laId')]" ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsUser'))]",
+        "principalId": "[reference(variables('laId'), '2019-05-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "description": "LOVI token renewal Logic App reads the LOVI login secrets."
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(variables('wsId'), variables('laId'), variables('sentinelContributor'))]",
+      "scope": "[concat('Microsoft.OperationalInsights/workspaces/', parameters('workspaceName'))]",
+      "dependsOn": [ "[variables('laId')]" ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('sentinelContributor'))]",
+        "principalId": "[reference(variables('laId'), '2019-05-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "description": "LOVI token renewal Logic App updates the token on the LOVI pollers."
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(variables('kvId'), parameters('adminObjectId'), variables('kvSecretsOfficer'))]",
+      "scope": "[concat('Microsoft.KeyVault/vaults/', parameters('keyVaultName'))]",
+      "dependsOn": [ "[variables('kvId')]" ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('kvSecretsOfficer'))]",
+        "principalId": "[parameters('adminObjectId')]",
+        "principalType": "User",
+        "description": "Lets the admin add the LOVI login secrets."
+      }
+    }
+  ],
+  "outputs": {
+    "keyVaultName": { "type": "string", "value": "[parameters('keyVaultName')]" },
+    "logicAppName": { "type": "string", "value": "[parameters('logicAppName')]" }
+  }
+}

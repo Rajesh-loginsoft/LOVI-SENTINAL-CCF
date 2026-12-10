@@ -1,0 +1,1429 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "LOVI vulnerability intelligence → Microsoft Sentinel (Codeless Connector Framework)."
+  },
+  "parameters": {
+    "workspaceName": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace with Microsoft Sentinel. Deploy this template into that workspace's resource group."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Region of the workspace."
+      }
+    },
+    "loviApiToken": {
+      "type": "securestring",
+      "metadata": {
+        "description": "LOVI access token (the 'access' value from /login/). Valid 30 days."
+      }
+    },
+    "ossEcosystems": {
+      "type": "array",
+      "defaultValue": [
+        "npm",
+        "PyPI",
+        "Maven",
+        "Go",
+        "RubyGems",
+        "crates.io",
+        "NuGet",
+        "Packagist",
+        "Debian",
+        "Android"
+      ],
+      "metadata": {
+        "description": "One OSS Observed poller is created per ecosystem."
+      }
+    },
+    "retentionInDays": {
+      "type": "int",
+      "defaultValue": 90,
+      "minValue": 4,
+      "maxValue": 730
+    }
+  },
+  "variables": {
+    "dceName": "lovi-ccf-dce",
+    "dcrName": "lovi-ccf-dcr",
+    "connectorDefinitionName": "LoviCCFDefinition",
+    "noDataRuleId": "[guid(resourceGroup().id, parameters('workspaceName'), 'lovi-no-data-rule')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionEndpoints",
+      "apiVersion": "2022-06-01",
+      "name": "[variables('dceName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "networkAcls": {
+          "publicNetworkAccess": "Enabled"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviLiveIntel_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviLiveIntel_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "Ips",
+              "type": "dynamic"
+            },
+            {
+              "name": "IpCount",
+              "type": "int"
+            },
+            {
+              "name": "LastSeen",
+              "type": "datetime"
+            },
+            {
+              "name": "IsCisa",
+              "type": "boolean"
+            },
+            {
+              "name": "IsOss",
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviCisaKev_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviCisaKev_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "VendorProject",
+              "type": "string"
+            },
+            {
+              "name": "Product",
+              "type": "string"
+            },
+            {
+              "name": "VulnerabilityName",
+              "type": "string"
+            },
+            {
+              "name": "DateAdded",
+              "type": "datetime"
+            },
+            {
+              "name": "DueDate",
+              "type": "datetime"
+            },
+            {
+              "name": "Cvss",
+              "type": "real"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviMalwareTimeline_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviMalwareTimeline_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveReleased",
+              "type": "int"
+            },
+            {
+              "name": "IdentifiedAdversaries",
+              "type": "int"
+            },
+            {
+              "name": "ThreatActors",
+              "type": "dynamic"
+            },
+            {
+              "name": "Malware",
+              "type": "dynamic"
+            },
+            {
+              "name": "DatesObserved",
+              "type": "dynamic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviEmerging_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviEmerging_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "MentionCount",
+              "type": "int"
+            },
+            {
+              "name": "TwitterCount",
+              "type": "int"
+            },
+            {
+              "name": "ExternalLinks",
+              "type": "dynamic"
+            },
+            {
+              "name": "ThreatScore",
+              "type": "int"
+            },
+            {
+              "name": "ThreatScoreAuto",
+              "type": "int"
+            },
+            {
+              "name": "Epss",
+              "type": "real"
+            },
+            {
+              "name": "EpssPercentile",
+              "type": "real"
+            },
+            {
+              "name": "IsCisa",
+              "type": "boolean"
+            },
+            {
+              "name": "IsOss",
+              "type": "boolean"
+            },
+            {
+              "name": "IsIcs",
+              "type": "boolean"
+            },
+            {
+              "name": "PreNvd",
+              "type": "boolean"
+            },
+            {
+              "name": "PublishStatus",
+              "type": "boolean"
+            },
+            {
+              "name": "CreatedAt",
+              "type": "datetime"
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "datetime"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviCves_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviCves_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "PublishedDate",
+              "type": "datetime"
+            },
+            {
+              "name": "LastModified",
+              "type": "datetime"
+            },
+            {
+              "name": "CvssV3",
+              "type": "real"
+            },
+            {
+              "name": "CvssV2",
+              "type": "real"
+            },
+            {
+              "name": "Epss",
+              "type": "real"
+            },
+            {
+              "name": "ThreatScoreAuto",
+              "type": "int"
+            },
+            {
+              "name": "IsDisputed",
+              "type": "boolean"
+            },
+            {
+              "name": "IsRejected",
+              "type": "boolean"
+            },
+            {
+              "name": "IsReserved",
+              "type": "boolean"
+            },
+            {
+              "name": "Cwe",
+              "type": "dynamic"
+            },
+            {
+              "name": "Cpe",
+              "type": "dynamic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviAdvisoryReserved_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviAdvisoryReserved_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "DateObserved",
+              "type": "datetime"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "Links",
+              "type": "dynamic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviOssObserved_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": "[parameters('retentionInDays')]",
+        "schema": {
+          "name": "LoviOssObserved_CL",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "CveId",
+              "type": "string"
+            },
+            {
+              "name": "AlternateId",
+              "type": "string"
+            },
+            {
+              "name": "Ecosystem",
+              "type": "string"
+            },
+            {
+              "name": "Package",
+              "type": "string"
+            },
+            {
+              "name": "Severity",
+              "type": "string"
+            },
+            {
+              "name": "ExploitAvailable",
+              "type": "boolean"
+            },
+            {
+              "name": "ExploitUrls",
+              "type": "dynamic"
+            },
+            {
+              "name": "KnownMalware",
+              "type": "boolean"
+            },
+            {
+              "name": "ThreatEvidence",
+              "type": "dynamic"
+            },
+            {
+              "name": "MentionCount",
+              "type": "int"
+            },
+            {
+              "name": "Epss",
+              "type": "real"
+            },
+            {
+              "name": "CvePublished",
+              "type": "datetime"
+            },
+            {
+              "name": "CveLastModified",
+              "type": "datetime"
+            },
+            {
+              "name": "Title",
+              "type": "string"
+            },
+            {
+              "name": "Description",
+              "type": "string"
+            },
+            {
+              "name": "IsPublished",
+              "type": "boolean"
+            },
+            {
+              "name": "OsvPublished",
+              "type": "datetime"
+            },
+            {
+              "name": "OsvModified",
+              "type": "datetime"
+            },
+            {
+              "name": "LatestMention",
+              "type": "datetime"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[variables('dcrName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName'))]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviLiveIntel_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviCisaKev_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviMalwareTimeline_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviEmerging_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviCves_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviAdvisoryReserved_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviOssObserved_CL')]"
+      ],
+      "properties": {
+        "dataCollectionEndpointId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName'))]",
+        "streamDeclarations": {
+          "Custom-LoviLiveIntel": {
+            "columns": [
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "ips",
+                "type": "dynamic"
+              },
+              {
+                "name": "count",
+                "type": "int"
+              },
+              {
+                "name": "last_seen",
+                "type": "string"
+              },
+              {
+                "name": "is_cisa",
+                "type": "boolean"
+              },
+              {
+                "name": "is_oss",
+                "type": "boolean"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              },
+              {
+                "name": "title",
+                "type": "string"
+              }
+            ]
+          },
+          "Custom-LoviCisaKev": {
+            "columns": [
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "cve_title",
+                "type": "string"
+              },
+              {
+                "name": "cve_description",
+                "type": "string"
+              },
+              {
+                "name": "vendor_project",
+                "type": "string"
+              },
+              {
+                "name": "product",
+                "type": "string"
+              },
+              {
+                "name": "vulnerability_name",
+                "type": "string"
+              },
+              {
+                "name": "date_added",
+                "type": "string"
+              },
+              {
+                "name": "due_date",
+                "type": "string"
+              },
+              {
+                "name": "cvss",
+                "type": "string"
+              }
+            ]
+          },
+          "Custom-LoviMalwareTimeline": {
+            "columns": [
+              {
+                "name": "cve_released",
+                "type": "int"
+              },
+              {
+                "name": "identified_adversaries",
+                "type": "int"
+              },
+              {
+                "name": "observed_threat_actors",
+                "type": "dynamic"
+              },
+              {
+                "name": "observed_malwares",
+                "type": "dynamic"
+              },
+              {
+                "name": "date_observed",
+                "type": "dynamic"
+              }
+            ]
+          },
+          "Custom-LoviEmerging": {
+            "columns": [
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "twitter",
+                "type": "dynamic"
+              },
+              {
+                "name": "external_links",
+                "type": "dynamic"
+              },
+              {
+                "name": "count",
+                "type": "int"
+              },
+              {
+                "name": "publish_status",
+                "type": "boolean"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              },
+              {
+                "name": "title",
+                "type": "string"
+              },
+              {
+                "name": "threat_score",
+                "type": "int"
+              },
+              {
+                "name": "threat_score_auto",
+                "type": "int"
+              },
+              {
+                "name": "created_at",
+                "type": "string"
+              },
+              {
+                "name": "updated_at",
+                "type": "string"
+              },
+              {
+                "name": "cisa_status",
+                "type": "boolean"
+              },
+              {
+                "name": "is_oss",
+                "type": "boolean"
+              },
+              {
+                "name": "is_ics",
+                "type": "boolean"
+              },
+              {
+                "name": "epss_percentile",
+                "type": "real"
+              },
+              {
+                "name": "epss",
+                "type": "real"
+              },
+              {
+                "name": "pre_nvd",
+                "type": "boolean"
+              }
+            ]
+          },
+          "Custom-LoviCves": {
+            "columns": [
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "cve_published_date",
+                "type": "string"
+              },
+              {
+                "name": "cve_last_modified",
+                "type": "string"
+              },
+              {
+                "name": "title",
+                "type": "string"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              },
+              {
+                "name": "cvss_v3",
+                "type": "string"
+              },
+              {
+                "name": "cvss_v2",
+                "type": "string"
+              },
+              {
+                "name": "epss",
+                "type": "real"
+              },
+              {
+                "name": "threat_score_auto",
+                "type": "int"
+              },
+              {
+                "name": "is_disputed",
+                "type": "boolean"
+              },
+              {
+                "name": "is_rejected",
+                "type": "boolean"
+              },
+              {
+                "name": "is_reserved",
+                "type": "boolean"
+              },
+              {
+                "name": "cwe",
+                "type": "dynamic"
+              },
+              {
+                "name": "cpe",
+                "type": "dynamic"
+              }
+            ]
+          },
+          "Custom-LoviAdvisoryReserved": {
+            "columns": [
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "links",
+                "type": "dynamic"
+              },
+              {
+                "name": "date_observed",
+                "type": "string"
+              },
+              {
+                "name": "title",
+                "type": "string"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              }
+            ]
+          },
+          "Custom-LoviOssObserved": {
+            "columns": [
+              {
+                "name": "alternate_id",
+                "type": "string"
+              },
+              {
+                "name": "cve_id",
+                "type": "string"
+              },
+              {
+                "name": "ecosystem",
+                "type": "string"
+              },
+              {
+                "name": "package",
+                "type": "string"
+              },
+              {
+                "name": "severity",
+                "type": "string"
+              },
+              {
+                "name": "exploit",
+                "type": "dynamic"
+              },
+              {
+                "name": "malware",
+                "type": "dynamic"
+              },
+              {
+                "name": "count",
+                "type": "int"
+              },
+              {
+                "name": "cve",
+                "type": "dynamic"
+              },
+              {
+                "name": "is_published",
+                "type": "boolean"
+              },
+              {
+                "name": "osv_published",
+                "type": "string"
+              },
+              {
+                "name": "osv_modified",
+                "type": "string"
+              },
+              {
+                "name": "latest_tweet_date",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+              "name": "loviWorkspace"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [
+              "Custom-LoviLiveIntel"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), Title = tostring(['title']), Description = tostring(['description']), Ips = ['ips'], IpCount = toint(['count']), LastSeen = todatetime(['last_seen']), IsCisa = tobool(['is_cisa']), IsOss = tobool(['is_oss']) | project TimeGenerated, CveId, Title, Description, Ips, IpCount, LastSeen, IsCisa, IsOss",
+            "outputStream": "Custom-LoviLiveIntel_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviCisaKev"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), Title = tostring(['cve_title']), Description = tostring(['cve_description']), VendorProject = tostring(['vendor_project']), Product = tostring(['product']), VulnerabilityName = tostring(['vulnerability_name']), DateAdded = todatetime(['date_added']), DueDate = todatetime(['due_date']), Cvss = toreal(['cvss']) | project TimeGenerated, CveId, Title, Description, VendorProject, Product, VulnerabilityName, DateAdded, DueDate, Cvss",
+            "outputStream": "Custom-LoviCisaKev_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviMalwareTimeline"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveReleased = toint(['cve_released']), IdentifiedAdversaries = toint(['identified_adversaries']), ThreatActors = ['observed_threat_actors'], Malware = ['observed_malwares'], DatesObserved = ['date_observed'] | project TimeGenerated, CveReleased, IdentifiedAdversaries, ThreatActors, Malware, DatesObserved",
+            "outputStream": "Custom-LoviMalwareTimeline_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviEmerging"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), Title = tostring(['title']), Description = tostring(['description']), MentionCount = toint(['count']), TwitterCount = toint(array_length(['twitter'])), ExternalLinks = ['external_links'], ThreatScore = toint(['threat_score']), ThreatScoreAuto = toint(['threat_score_auto']), Epss = toreal(['epss']), EpssPercentile = toreal(['epss_percentile']), IsCisa = tobool(['cisa_status']), IsOss = tobool(['is_oss']), IsIcs = tobool(['is_ics']), PreNvd = tobool(['pre_nvd']), PublishStatus = tobool(['publish_status']), CreatedAt = todatetime(['created_at']), UpdatedAt = todatetime(['updated_at']) | project TimeGenerated, CveId, Title, Description, MentionCount, TwitterCount, ExternalLinks, ThreatScore, ThreatScoreAuto, Epss, EpssPercentile, IsCisa, IsOss, IsIcs, PreNvd, PublishStatus, CreatedAt, UpdatedAt",
+            "outputStream": "Custom-LoviEmerging_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviCves"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), Title = tostring(['title']), Description = tostring(['description']), PublishedDate = todatetime(['cve_published_date']), LastModified = todatetime(['cve_last_modified']), CvssV3 = toreal(['cvss_v3']), CvssV2 = toreal(['cvss_v2']), Epss = toreal(['epss']), ThreatScoreAuto = toint(['threat_score_auto']), IsDisputed = tobool(['is_disputed']), IsRejected = tobool(['is_rejected']), IsReserved = tobool(['is_reserved']), Cwe = ['cwe'], Cpe = ['cpe'] | project TimeGenerated, CveId, Title, Description, PublishedDate, LastModified, CvssV3, CvssV2, Epss, ThreatScoreAuto, IsDisputed, IsRejected, IsReserved, Cwe, Cpe",
+            "outputStream": "Custom-LoviCves_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviAdvisoryReserved"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), DateObserved = todatetime(['date_observed']), Title = tostring(['title']), Description = tostring(['description']), Links = ['links'] | project TimeGenerated, CveId, DateObserved, Title, Description, Links",
+            "outputStream": "Custom-LoviAdvisoryReserved_CL"
+          },
+          {
+            "streams": [
+              "Custom-LoviOssObserved"
+            ],
+            "destinations": [
+              "loviWorkspace"
+            ],
+            "transformKql": "source | extend TimeGenerated = now(), CveId = tostring(['cve_id']), AlternateId = tostring(['alternate_id']), Ecosystem = tostring(['ecosystem']), Package = tostring(['package']), Severity = tostring(['severity']), ExploitAvailable = tobool(['exploit'].is_exploit_available), ExploitUrls = ['exploit'].exploit_url, KnownMalware = tobool(['malware'].is_known_malware_associated), ThreatEvidence = ['malware'].threat_evidence, MentionCount = toint(['count']), Epss = toreal(['cve'].epss), CvePublished = todatetime(['cve'].cve_published_date), CveLastModified = todatetime(['cve'].cve_last_modified), Title = tostring(['cve'].cve_vul_title), Description = tostring(['cve'].cve_vul_description), IsPublished = tobool(['is_published']), OsvPublished = todatetime(['osv_published']), OsvModified = todatetime(['osv_modified']), LatestMention = todatetime(['latest_tweet_date']) | project TimeGenerated, CveId, AlternateId, Ecosystem, Package, Severity, ExploitAvailable, ExploitUrls, KnownMalware, ThreatEvidence, MentionCount, Epss, CvePublished, CveLastModified, Title, Description, IsPublished, OsvPublished, OsvModified, LatestMention",
+            "outputStream": "Custom-LoviOssObserved_CL"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions",
+      "apiVersion": "2022-09-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', variables('connectorDefinitionName'))]",
+      "location": "[parameters('location')]",
+      "kind": "Customizable",
+      "properties": {
+        "connectorUiConfig": {
+          "id": "[variables('connectorDefinitionName')]",
+          "title": "LOVI Vulnerability Intelligence (CCF)",
+          "publisher": "Loginsoft",
+          "descriptionMarkdown": "Ingests LOVI vulnerability intelligence feeds (live exploitation intel, CISA KEV, malware timeline, emerging CVEs, new CVEs, reserved CVEs and observed open-source package vulnerabilities) into Microsoft Sentinel using the Codeless Connector Framework.",
+          "graphQueries": [
+            {
+              "metricName": "Records received: LoviLiveIntel_CL",
+              "legend": "LoviLiveIntel_CL",
+              "baseQuery": "LoviLiveIntel_CL"
+            },
+            {
+              "metricName": "Records received: LoviCisaKev_CL",
+              "legend": "LoviCisaKev_CL",
+              "baseQuery": "LoviCisaKev_CL"
+            },
+            {
+              "metricName": "Records received: LoviMalwareTimeline_CL",
+              "legend": "LoviMalwareTimeline_CL",
+              "baseQuery": "LoviMalwareTimeline_CL"
+            },
+            {
+              "metricName": "Records received: LoviEmerging_CL",
+              "legend": "LoviEmerging_CL",
+              "baseQuery": "LoviEmerging_CL"
+            },
+            {
+              "metricName": "Records received: LoviCves_CL",
+              "legend": "LoviCves_CL",
+              "baseQuery": "LoviCves_CL"
+            },
+            {
+              "metricName": "Records received: LoviAdvisoryReserved_CL",
+              "legend": "LoviAdvisoryReserved_CL",
+              "baseQuery": "LoviAdvisoryReserved_CL"
+            },
+            {
+              "metricName": "Records received: LoviOssObserved_CL",
+              "legend": "LoviOssObserved_CL",
+              "baseQuery": "LoviOssObserved_CL"
+            }
+          ],
+          "sampleQueries": [
+            {
+              "description": "Exploited OSS packages, highest EPSS first",
+              "query": "LoviOssObserved_CL\n| summarize arg_max(TimeGenerated, *) by CveId, Package\n| where ExploitAvailable or KnownMalware\n| order by Epss desc"
+            },
+            {
+              "description": "CVEs seen exploited in the wild (latest)",
+              "query": "LoviLiveIntel_CL\n| summarize arg_max(TimeGenerated, *) by CveId\n| order by IpCount desc"
+            }
+          ],
+          "dataTypes": [
+            {
+              "name": "LoviLiveIntel_CL",
+              "lastDataReceivedQuery": "LoviLiveIntel_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviCisaKev_CL",
+              "lastDataReceivedQuery": "LoviCisaKev_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviMalwareTimeline_CL",
+              "lastDataReceivedQuery": "LoviMalwareTimeline_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviEmerging_CL",
+              "lastDataReceivedQuery": "LoviEmerging_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviCves_CL",
+              "lastDataReceivedQuery": "LoviCves_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviAdvisoryReserved_CL",
+              "lastDataReceivedQuery": "LoviAdvisoryReserved_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            },
+            {
+              "name": "LoviOssObserved_CL",
+              "lastDataReceivedQuery": "LoviOssObserved_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            }
+          ],
+          "connectivityCriteria": [
+            {
+              "type": "HasDataConnectors"
+            }
+          ],
+          "permissions": {
+            "resourceProvider": [
+              {
+                "provider": "Microsoft.OperationalInsights/workspaces",
+                "permissionsDisplayText": "Read and Write permissions are required.",
+                "providerDisplayName": "Workspace",
+                "scope": "Workspace",
+                "requiredPermissions": {
+                  "write": true,
+                  "read": true,
+                  "delete": true
+                }
+              }
+            ]
+          },
+          "instructionSteps": [
+            {
+              "title": "Deployed by ARM template",
+              "description": "The pollers for this connector are created by the LOVI ARM template. To renew the LOVI access token (valid 30 days), redeploy the template with the new token."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviLiveIntelPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviLiveIntel_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviLiveIntel",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/live_intel_cti/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          },
+          "queryTimeFormat": "yyyy-MM-dd",
+          "startTimeAttributeName": "start_date",
+          "endTimeAttributeName": "end_date"
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviCisaKevPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviCisaKev_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviCisaKev",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/cisa/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          },
+          "queryParameters": {
+            "page_size": "100"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviMalwareTimelinePoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviMalwareTimeline_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviMalwareTimeline",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/malware_timeline/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          },
+          "queryParameters": {
+            "days": "1"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$"
+          ],
+          "format": "json"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviEmergingPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviEmerging_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviEmerging",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/emerging/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 360,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviCvesPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviCves_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviCves",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/cves/general/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          },
+          "queryTimeFormat": "yyyy-MM-dd",
+          "startTimeAttributeName": "start_date",
+          "endTimeAttributeName": "end_date"
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviAdvisoryReservedPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviAdvisoryReserved_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviAdvisoryReserved",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/advisory_reserved/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviOss-', replace(parameters('ossEcosystems')[copyIndex()], '.', '-'))]",
+      "kind": "RestApiPoller",
+      "copy": {
+        "name": "ossPollers",
+        "count": "[length(parameters('ossEcosystems'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('connectorDefinitionName')]",
+        "dataType": "LoviOssObserved_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviOssObserved",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/oss_observed/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 1440,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          },
+          "queryParameters": {
+            "ecosystem": "[parameters('ossEcosystems')[copyIndex()]]"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.results"
+          ],
+          "format": "json"
+        },
+        "paging": {
+          "pagingType": "LinkHeader",
+          "linkHeaderTokenJsonPath": "$.next"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', variables('noDataRuleId'))]",
+      "kind": "Scheduled",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviLiveIntel_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviCisaKev_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviMalwareTimeline_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviEmerging_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviCves_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviAdvisoryReserved_CL')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviOssObserved_CL')]"
+      ],
+      "properties": {
+        "displayName": "LOVI connector: no data received in 26 hours",
+        "description": "One or more LOVI tables received no data in the last 26 hours. The most likely cause is an expired LOVI access token (valid 30 days). Redeploy the LOVI template with a new token.",
+        "severity": "Medium",
+        "enabled": true,
+        "query": "let expected = datatable(TableName:string)[\"LoviLiveIntel_CL\", \"LoviCisaKev_CL\", \"LoviMalwareTimeline_CL\", \"LoviEmerging_CL\", \"LoviCves_CL\", \"LoviAdvisoryReserved_CL\", \"LoviOssObserved_CL\"];\nlet seen = union isfuzzy=true withsource=TableName LoviLiveIntel_CL, LoviCisaKev_CL, LoviMalwareTimeline_CL, LoviEmerging_CL, LoviCves_CL, LoviAdvisoryReserved_CL, LoviOssObserved_CL\n| where TimeGenerated > ago(26h)\n| distinct TableName;\nexpected\n| join kind=leftanti seen on TableName",
+        "queryFrequency": "PT6H",
+        "queryPeriod": "PT26H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT6H",
+        "suppressionEnabled": false,
+        "tactics": [],
+        "techniques": [],
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "MissingTable": "TableName"
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleImmutableId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+    }
+  }
+}

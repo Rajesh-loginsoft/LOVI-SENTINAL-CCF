@@ -1,0 +1,119 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Diagnostic only: one CCF poller that calls an echo service with a DUMMY token, so we can see the exact request the Sentinel connector sends. Delete after use."
+  },
+  "parameters": {
+    "workspaceName": { "type": "string" },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" }
+  },
+  "variables": {
+    "dceId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', 'lovi-ccf-dce')]",
+    "dcrName": "lovi-echo-dcr"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/LoviEcho_CL')]",
+      "properties": {
+        "plan": "Analytics",
+        "retentionInDays": 4,
+        "schema": {
+          "name": "LoviEcho_CL",
+          "columns": [
+            { "name": "TimeGenerated", "type": "datetime" },
+            { "name": "Url", "type": "string" },
+            { "name": "Origin", "type": "string" },
+            { "name": "Method", "type": "string" },
+            { "name": "Headers", "type": "dynamic" },
+            { "name": "Args", "type": "dynamic" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[variables('dcrName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'LoviEcho_CL')]"
+      ],
+      "properties": {
+        "dataCollectionEndpointId": "[variables('dceId')]",
+        "streamDeclarations": {
+          "Custom-LoviEcho": {
+            "columns": [
+              { "name": "url", "type": "string" },
+              { "name": "origin", "type": "string" },
+              { "name": "method", "type": "string" },
+              { "name": "headers", "type": "dynamic" },
+              { "name": "args", "type": "dynamic" }
+            ]
+          }
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+              "name": "loviWorkspace"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Custom-LoviEcho" ],
+            "destinations": [ "loviWorkspace" ],
+            "transformKql": "source | extend TimeGenerated = now(), Url = tostring(['url']), Origin = tostring(['origin']), Method = tostring(['method']), Headers = ['headers'], Args = ['args'] | project TimeGenerated, Url, Origin, Method, Headers, Args",
+            "outputStream": "Custom-LoviEcho_CL"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviEchoTestPoller')]",
+      "kind": "RestApiPoller",
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "LoviCCFDefinition",
+        "dataType": "LoviEcho_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviEcho",
+          "dataCollectionEndpoint": "[reference(variables('dceId'), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName')), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "dummy-token-not-real",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://httpbin.org/anything/vi/client/v1/emerging/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 5,
+          "queryTimeFormat": "yyyy-MM-dd",
+          "startTimeAttributeName": "start_date",
+          "endTimeAttributeName": "end_date",
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF"
+          }
+        },
+        "response": {
+          "eventsJsonPaths": [ "$" ],
+          "format": "json"
+        }
+      }
+    }
+  ]
+}

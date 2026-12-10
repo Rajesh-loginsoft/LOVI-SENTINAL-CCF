@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Test: one LOVI poller (Emerging) that sends its own 'baggage' header, to see if it replaces the Azure baggage header that crashes LOVI's sentry-sdk 1.9.0. Uses the DCE and DCR already created by mainTemplate.json."
+  },
+  "parameters": {
+    "workspaceName": { "type": "string" },
+    "loviApiToken": { "type": "securestring" }
+  },
+  "variables": {
+    "dceId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', 'lovi-ccf-dce')]",
+    "dcrId": "[resourceId('Microsoft.Insights/dataCollectionRules', 'lovi-ccf-dcr')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2023-02-01-preview",
+      "name": "[concat(parameters('workspaceName'), '/Microsoft.SecurityInsights/', 'LoviEmergingPoller')]",
+      "kind": "RestApiPoller",
+      "properties": {
+        "connectorDefinitionName": "LoviCCFDefinition",
+        "dataType": "LoviEmerging_CL",
+        "dcrConfig": {
+          "streamName": "Custom-LoviEmerging",
+          "dataCollectionEndpoint": "[reference(variables('dceId'), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(variables('dcrId'), '2022-06-01').immutableId]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "ApiKey": "[parameters('loviApiToken')]",
+          "ApiKeyName": "Authorization",
+          "ApiKeyIdentifier": "Bearer"
+        },
+        "request": {
+          "apiEndpoint": "https://api.loginsoft.com/vi/client/v1/emerging/",
+          "httpMethod": "Get",
+          "queryWindowInMin": 360,
+          "rateLimitQPS": 2,
+          "retryCount": 3,
+          "timeoutInSeconds": 120,
+          "headers": {
+            "Accept": "application/json",
+            "User-Agent": "Microsoft-Sentinel-LOVI-CCF",
+            "baggage": "source=sentinel"
+          }
+        },
+        "paging": { "pagingType": "LinkHeader", "linkHeaderTokenJsonPath": "$.next" },
+        "response": { "eventsJsonPaths": [ "$.results" ], "format": "json" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,230 @@
+// ============================================================================
+// LOVI enrichment: sample KQL (2026-12-09)
+// Workspace LOVI-LAW. Read-only queries; nothing here changes Azure.
+//
+// WHERE TO RUN EACH QUERY
+//   [Sentinel]  Sentinel -> Logs (or Defender portal -> Advanced hunting)
+//   [Defender]  Defender portal (security.microsoft.com) -> Advanced hunting ONLY.
+//               DeviceTvm* tables are NOT ingested into Sentinel/Log Analytics:
+//               https://learn.microsoft.com/en-us/azure/sentinel/connect-microsoft-365-defender
+//               Advanced hunting can query Sentinel tables (Lovi*_CL) once the
+//               workspace is onboarded to the Defender portal:
+//               https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-microsoft-defender
+//
+// NOTES
+//   * Rows repeat on every poll -> always take the latest row per CVE (arg_max).
+//   * LiveIntel and Cves are fetched per day (new items each day) -> look back far.
+//     KEV, Emerging, AdvisoryReserved, OSS are full lists each poll -> 2 days is enough.
+//   * Scheduled analytic rules can look back at most 14 days:
+//     https://learn.microsoft.com/en-us/azure/sentinel/create-analytics-rules
+//   * LoviMalwareTimeline_CL has NO CveId (one daily summary row), so per-CVE
+//     malware links come from LoviOssObserved_CL (KnownMalware, ThreatEvidence).
+//   * EPSS threshold 0.1 (10%) is a starting point; tune it.
+// ============================================================================
+
+
+// ----------------------------------------------------------------------------
+// Q1 [Sentinel] LOVI risk context: one row per CVE with all LOVI flags.
+// Save this as a workspace function (e.g. LoviCveContext) to reuse it below.
+// (Functions saved in Sentinel do NOT work in Defender custom detections:
+//  https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-microsoft-defender
+//  so paste the full body there instead.)
+// ----------------------------------------------------------------------------
+let lookback = 90d;          // use 14d inside analytic rules
+let snapshot = 2d;
+let Live = LoviLiveIntel_CL | where TimeGenerated > ago(lookback)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId, ExploitedInWild = true, ExploitIpCount = IpCount, ExploitLastSeen = LastSeen, LiveTitle = Title;
+let Kev = LoviCisaKev_CL | where TimeGenerated > ago(snapshot)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId, InCisaKev = true, KevDateAdded = DateAdded, KevDueDate = DueDate,
+              KevProduct = strcat(VendorProject, " ", Product), KevTitle = Title;
+let Emerging = LoviEmerging_CL | where TimeGenerated > ago(snapshot)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId, IsEmerging = true, ThreatScore, EmergingEpss = Epss, EmergingTitle = Title;
+let NewCves = LoviCves_CL | where TimeGenerated > ago(lookback)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId, CvssV3, CveEpss = Epss, CveTitle = Title;
+let Oss = LoviOssObserved_CL | where TimeGenerated > ago(snapshot)
+    | summarize arg_max(TimeGenerated, *) by CveId, Ecosystem, Package
+    | summarize OssExploitN = max(toint(ExploitAvailable)), OssMalwareN = max(toint(KnownMalware)),
+                OssEpss = max(Epss), OssPackages = make_set(strcat(Ecosystem, ":", Package), 20),
+                OssTitle = take_any(Title) by CveId
+    | extend OssExploit = OssExploitN == 1, OssMalware = OssMalwareN == 1;
+union (Live | project CveId), (Kev | project CveId), (Emerging | project CveId),
+      (NewCves | project CveId), (Oss | project CveId)
+| where isnotempty(CveId)
+| distinct CveId
+| join kind=leftouter Live on CveId
+| join kind=leftouter Kev on CveId
+| join kind=leftouter Emerging on CveId
+| join kind=leftouter NewCves on CveId
+| join kind=leftouter Oss on CveId
+| extend Epss = max_of(coalesce(EmergingEpss, 0.0), coalesce(CveEpss, 0.0), coalesce(OssEpss, 0.0)),
+         Title = coalesce(KevTitle, LiveTitle, EmergingTitle, CveTitle, OssTitle),
+         ExploitedInWild = coalesce(ExploitedInWild, false), InCisaKev = coalesce(InCisaKev, false),
+         OssExploit = coalesce(OssExploit, false), OssMalware = coalesce(OssMalware, false)
+| extend LoviPriority = case(
+        ExploitedInWild and InCisaKev, "1-Critical (exploited + KEV)",
+        ExploitedInWild or InCisaKev,  "2-High (exploited or KEV)",
+        OssMalware or Epss >= 0.1,     "3-Elevated (malware or high EPSS)",
+                                       "4-Watch")
+| project CveId = toupper(CveId), LoviPriority, Title, ExploitedInWild, ExploitIpCount, ExploitLastSeen,
+          InCisaKev, KevDateAdded, KevDueDate, KevProduct, Epss, CvssV3, ThreatScore,
+          OssExploit, OssMalware, OssPackages
+| order by LoviPriority asc, Epss desc
+
+
+// ----------------------------------------------------------------------------
+// Q2 [Defender] Which devices have LOVI-flagged CVEs?
+// Joins Defender vulnerability inventory with LOVI. Paste in Defender
+// Advanced hunting. Columns: DeviceTvmSoftwareVulnerabilities
+// https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicetvmsoftwarevulnerabilities-table
+// ----------------------------------------------------------------------------
+let Live = LoviLiveIntel_CL | where TimeGenerated > ago(90d)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId = toupper(CveId), ExploitedInWild = true, ExploitIpCount = IpCount;
+let Kev = LoviCisaKev_CL | where TimeGenerated > ago(2d)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId = toupper(CveId), InCisaKev = true, KevDueDate = DueDate;
+let Epss = union
+      (LoviEmerging_CL | where TimeGenerated > ago(2d) | project CveId, Epss),
+      (LoviCves_CL     | where TimeGenerated > ago(90d) | project CveId, Epss),
+      (LoviOssObserved_CL | where TimeGenerated > ago(2d) | project CveId, Epss)
+    | summarize Epss = max(Epss) by CveId = toupper(CveId);
+let OssMal = LoviOssObserved_CL | where TimeGenerated > ago(2d) and KnownMalware
+    | summarize OssMalware = true by CveId = toupper(CveId);
+DeviceTvmSoftwareVulnerabilities
+| extend CveId = toupper(CveId)
+| join kind=leftouter Live on CveId
+| join kind=leftouter Kev on CveId
+| join kind=leftouter Epss on CveId
+| join kind=leftouter OssMal on CveId
+| where ExploitedInWild or InCisaKev or Epss >= 0.1 or OssMalware
+| summarize Devices = dcount(DeviceId), DeviceNames = make_set(DeviceName, 50),
+            Software = make_set(strcat(SoftwareVendor, " ", SoftwareName, " ", SoftwareVersion), 10),
+            Fix = take_any(RecommendedSecurityUpdate)
+         by CveId, ExploitedInWild = coalesce(ExploitedInWild, false), InCisaKev = coalesce(InCisaKev, false),
+            KevDueDate, Epss, OssMalware = coalesce(OssMalware, false), VulnerabilitySeverityLevel
+| order by ExploitedInWild desc, InCisaKev desc, Devices desc
+
+
+// ----------------------------------------------------------------------------
+// Q3 [Defender] Same, per device (for a patch list / ticket per machine).
+// ----------------------------------------------------------------------------
+let Hot = union
+      (LoviLiveIntel_CL | where TimeGenerated > ago(90d) | project CveId, Why = "Exploited (LOVI)"),
+      (LoviCisaKev_CL   | where TimeGenerated > ago(2d)  | project CveId, Why = "CISA KEV")
+    | summarize Why = make_set(Why) by CveId = toupper(CveId);
+DeviceTvmSoftwareVulnerabilities
+| extend CveId = toupper(CveId)
+| join kind=inner Hot on CveId
+| summarize Cves = make_set(CveId, 100), CveCount = dcount(CveId), Reasons = make_set(Why)
+         by DeviceId, DeviceName, OSPlatform
+| order by CveCount desc
+
+
+// ----------------------------------------------------------------------------
+// Q4 [Defender] Defender's own CVE knowledge vs LOVI: KEV/exploited CVEs where
+// Defender does NOT yet mark an exploit as available (LOVI adds value here).
+// Columns: https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicetvmsoftwarevulnerabilitieskb-table
+// ----------------------------------------------------------------------------
+let Hot = union
+      (LoviLiveIntel_CL | where TimeGenerated > ago(90d) | project CveId),
+      (LoviCisaKev_CL   | where TimeGenerated > ago(2d)  | project CveId)
+    | extend CveId = toupper(CveId)
+    | distinct CveId;
+DeviceTvmSoftwareVulnerabilitiesKB
+| extend CveId = toupper(CveId)
+| join kind=inner Hot on CveId
+| where IsExploitAvailable == false
+| project CveId, CvssScore, VulnerabilitySeverityLevel, PublishedDate, IsExploitAvailable
+
+
+// ----------------------------------------------------------------------------
+// Q5 [Sentinel] ANALYTIC RULE (scheduled, every 1 day, lookback 14 days):
+// "New CISA KEV entry that LOVI also sees exploited in the wild".
+// No device match here, because device inventory is not in Sentinel.
+// Custom details (max 20, 2 KB per alert):
+//   https://learn.microsoft.com/en-us/azure/sentinel/surface-custom-details-in-alerts
+//   CveId->CveId, Epss->Epss, KevDueDate->KevDueDate, ExploitIpCount->ExploitIpCount
+// Alert name override (max 3 params): "LOVI: {{CveId}} added to CISA KEV, exploited"
+//   https://learn.microsoft.com/en-us/azure/sentinel/customize-alert-details
+// Event grouping: one alert per row (one per CVE).
+// There is no CVE entity type, so CVEs travel as custom details:
+//   https://learn.microsoft.com/en-us/azure/sentinel/entities-reference
+// ----------------------------------------------------------------------------
+let Live = LoviLiveIntel_CL | where TimeGenerated > ago(14d)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | project CveId, ExploitIpCount = IpCount, ExploitLastSeen = LastSeen;
+let Epss = union
+      (LoviEmerging_CL | where TimeGenerated > ago(2d) | project CveId, Epss),
+      (LoviCves_CL     | where TimeGenerated > ago(14d) | project CveId, Epss)
+    | summarize Epss = max(Epss) by CveId;
+LoviCisaKev_CL
+| where TimeGenerated > ago(1d)
+| summarize arg_max(TimeGenerated, *) by CveId
+| where DateAdded > ago(2d)                 // newly added to KEV
+| join kind=inner Live on CveId              // and seen exploited by LOVI
+| join kind=leftouter Epss on CveId
+| project TimeGenerated, CveId, Title, KevProduct = strcat(VendorProject, " ", Product),
+          KevDueDate = DueDate, Epss, ExploitIpCount, ExploitLastSeen
+
+
+// ----------------------------------------------------------------------------
+// Q6 [Defender] CUSTOM DETECTION RULE (Defender portal, needs the workspace
+// onboarded): "New KEV entry matches a vulnerable device".
+// Custom detections may mix Defender and Sentinel data; with Sentinel data
+// NRT frequency is not available. DeviceId enables device entity mapping:
+//   https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules
+// DeviceTvm* has no Timestamp/ReportId column, so we supply Timestamp from the
+// LOVI row. TEST in the portal before relying on it (not confirmed on Learn).
+// ----------------------------------------------------------------------------
+let NewKev = LoviCisaKev_CL
+    | where TimeGenerated > ago(1d)
+    | summarize arg_max(TimeGenerated, *) by CveId
+    | where DateAdded > ago(2d)
+    | project Timestamp = TimeGenerated, CveId = toupper(CveId), Title, KevDueDate = DueDate;
+DeviceTvmSoftwareVulnerabilities
+| extend CveId = toupper(CveId)
+| join kind=inner NewKev on CveId
+| project Timestamp, DeviceId, DeviceName, CveId, Title, SoftwareName, SoftwareVersion,
+          KevDueDate, RecommendedSecurityUpdate
+
+
+// ----------------------------------------------------------------------------
+// Q7 [Sentinel] PLAYBOOK LOOKUP: the query a Logic App runs with
+// Azure Monitor Logs -> "Run query and list results" (V2)
+//   https://learn.microsoft.com/en-us/connectors/azuremonitorlogs/
+// The Logic App replaces the cves list with CVE IDs found in the incident
+// (alert custom details / title / description). Returns one line per CVE,
+// ready to paste into "Add comment to incident (V3)".
+// ----------------------------------------------------------------------------
+let cves = dynamic(["CVE-2021-44228", "CVE-2023-4966"]);     // filled by the playbook
+let Live = LoviLiveIntel_CL | where TimeGenerated > ago(90d) and toupper(CveId) in (cves)
+    | summarize arg_max(TimeGenerated, *) by CveId | project CveId = toupper(CveId), IpCount;
+let Kev = LoviCisaKev_CL | where TimeGenerated > ago(2d) and toupper(CveId) in (cves)
+    | summarize arg_max(TimeGenerated, *) by CveId | project CveId = toupper(CveId), DueDate, KevTitle = Title;
+let Epss = union
+      (LoviEmerging_CL | where TimeGenerated > ago(2d) | project CveId, Epss, Title),
+      (LoviCves_CL     | where TimeGenerated > ago(90d) | project CveId, Epss, Title, CvssV3),
+      (LoviOssObserved_CL | where TimeGenerated > ago(2d) | project CveId, Epss, Title, KnownMalware)
+    | where toupper(CveId) in (cves)
+    | summarize Epss = max(Epss), CvssV3 = max(CvssV3), Title = take_any(Title),
+                OssMalwareN = max(toint(KnownMalware)) by CveId = toupper(CveId)
+    | extend OssMalware = OssMalwareN == 1;
+print CveId = cves | mv-expand CveId to typeof(string)
+| join kind=leftouter Live on CveId
+| join kind=leftouter Kev on CveId
+| join kind=leftouter Epss on CveId
+| extend Tags = strcat_array(array_concat(
+        iff(isnotnull(IpCount), dynamic(["LOVI-Exploited"]), dynamic([])),
+        iff(isnotnull(DueDate), dynamic(["LOVI-KEV"]), dynamic([])),
+        iff(Epss >= 0.1, dynamic(["LOVI-HighEPSS"]), dynamic([])),
+        iff(OssMalware, dynamic(["LOVI-Malware"]), dynamic([]))), ",")
+| extend Comment = strcat(CveId, ": ", coalesce(KevTitle, Title, "no LOVI data"),
+        " | exploited in wild: ", iff(isnotnull(IpCount), strcat("yes (", IpCount, " IPs)"), "no"),
+        " | CISA KEV: ", iff(isnotnull(DueDate), strcat("yes, due ", format_datetime(DueDate, "yyyy-MM-dd")), "no"),
+        " | EPSS: ", iff(isnull(Epss), "n/a", tostring(round(Epss, 3))),
+        " | CVSS v3: ", iff(isnull(CvssV3), "n/a", tostring(CvssV3)))
+| project CveId, Tags, Comment
