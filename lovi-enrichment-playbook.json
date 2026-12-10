@@ -140,7 +140,7 @@
             "Incident_text": {
               "type": "Compose",
               "runAfter": { "Raw_incident_text": ["Succeeded"] },
-              "inputs": "@substring(outputs('Raw_incident_text'), 0, min(length(outputs('Raw_incident_text')), 30000))"
+              "inputs": "@take(outputs('Raw_incident_text'), 30000)"
             },
             "Find_IDs_query": {
               "type": "Compose",
@@ -407,7 +407,7 @@
                     "Campaign_line": {
                       "type": "Compose",
                       "runAfter": { "Select_technique_ids": ["Succeeded"], "Select_campaign_actors": ["Succeeded"] },
-                      "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), '<br>Notes: ', substring(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], ''), 0, min(300, length(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], '')))), '...<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
+                      "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), '<br>Notes: ', take(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], ''), 300), '...<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
                     },
                     "Append_campaign_line": {
                       "type": "AppendToArrayVariable",
@@ -434,7 +434,7 @@
                 "headers": { "Content-Type": "application/json" },
                 "body": {
                   "properties": {
-                    "message": "@{substring(outputs('Comment_text'), 0, min(length(outputs('Comment_text')), 29000))}"
+                    "message": "@{take(outputs('Comment_text'), 29000)}"
                   }
                 }
               }
