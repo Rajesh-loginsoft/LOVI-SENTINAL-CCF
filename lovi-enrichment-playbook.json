@@ -223,7 +223,7 @@
             "Raw_incident_text": {
               "type": "Compose",
               "runAfter": {
-                "Init_Campaigns": [
+                "Init_CampaignRows": [
                   "Succeeded"
                 ]
               },
@@ -636,7 +636,7 @@
                       "Succeeded"
                     ]
                   },
-                  "inputs": "@concat('<b>', coalesce(items('For_each_CVE')?['cve_id'], '?'), '</b> - ', coalesce(items('For_each_CVE')?['lovi_threat_priority'], 'n/a'), ' / ', coalesce(items('For_each_CVE')?['lovi_threat_recommendation'], 'n/a'), '<br>EPSS ', string(coalesce(items('For_each_CVE')?['epss'], 'n/a')), ' | CVSS v3 ', string(coalesce(items('For_each_CVE')?['cvss_v3'], 'n/a')), ' | CISA KEV: ', if(empty(coalesce(items('For_each_CVE')?['cisa']?['date_added'], '')), 'No', concat('Yes (added ', coalesce(items('For_each_CVE')?['cisa']?['date_added'], ''), ')')), ' | Exploited in wild: ', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Exploited in wild'), 'Yes', 'No'), ' | Ransomware: ', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Ransomware'), 'Yes', 'No'), '<br>Threat actors: ', if(empty(body('Select_actors')), 'none', join(take(body('Select_actors'), 8), ', ')), '<br>Malware: ', if(empty(body('Select_malware')), 'none', join(take(body('Select_malware'), 8), ', ')), '<br>ATT&CK: ', if(empty(body('Select_TTPs')), 'none', join(take(body('Select_TTPs'), 10), ', ')), '<br>First fixed version: ', first(split(coalesce(items('For_each_CVE')?['patch']?['fixed_versions'], 'n/a'), ',')))"
+                  "inputs": "@concat('<tr><td><b>', coalesce(items('For_each_CVE')?['cve_id'], '?'), '</b></td><td>', coalesce(items('For_each_CVE')?['lovi_threat_priority'], 'n/a'), '</td><td>', coalesce(items('For_each_CVE')?['lovi_threat_recommendation'], 'n/a'), '</td><td>', string(coalesce(items('For_each_CVE')?['epss'], 'n/a')), '</td><td>', string(coalesce(items('For_each_CVE')?['cvss_v3'], 'n/a')), '</td><td>', if(empty(coalesce(items('For_each_CVE')?['cisa']?['date_added'], '')), 'No', concat('Yes (', items('For_each_CVE')?['cisa']?['date_added'], ')')), '</td><td>', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Exploited in wild'), 'Yes', 'No'), '</td><td>', if(contains(string(coalesce(items('For_each_CVE')?['lovi_threat_score_tags'], json('[]'))), 'Ransomware'), 'Yes', 'No'), '</td><td>', first(split(coalesce(items('For_each_CVE')?['patch']?['fixed_versions'], 'n/a'), ',')), '</td></tr>')"
                 },
                 "Append_CVE_line": {
                   "type": "AppendToArrayVariable",
@@ -648,6 +648,33 @@
                   "inputs": {
                     "name": "CommentLines",
                     "value": "@outputs('CVE_line')"
+                  }
+                },
+                "Threat_line": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Select_actors": [
+                      "Succeeded"
+                    ],
+                    "Select_malware": [
+                      "Succeeded"
+                    ],
+                    "Select_TTPs": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": "@concat('<tr><td><b>', coalesce(items('For_each_CVE')?['cve_id'], '?'), '</b></td><td>', if(empty(body('Select_actors')), 'none', join(take(body('Select_actors'), 8), ', ')), '</td><td>', if(empty(body('Select_malware')), 'none', join(take(body('Select_malware'), 8), ', ')), '</td><td>', if(empty(body('Select_TTPs')), 'none', join(take(body('Select_TTPs'), 10), ', ')), '</td></tr>')"
+                },
+                "Append_threat_line": {
+                  "type": "AppendToArrayVariable",
+                  "runAfter": {
+                    "Threat_line": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "ThreatRows",
+                    "value": "@outputs('Threat_line')"
                   }
                 }
               }
@@ -762,7 +789,7 @@
                           "Succeeded"
                         ]
                       },
-                      "inputs": "@concat('<b>Campaign: ', outputs('Profile')?['tid_campaign_name'], '</b> (', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), ')<br>Actors: ', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '<br>Uses CVEs from this incident: ', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '<br>Techniques used (', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), '): ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 15), ', '), '<br>Notes: ', take(coalesce(outputs('Profile')?['tid_researcher_notes_campaign'], ''), 300), '...<br>References: ', join(take(coalesce(outputs('Profile')?['tid_references'], json('[]')), 3), ' '))"
+                      "inputs": "@concat('<tr><td><b>', outputs('Profile')?['tid_campaign_name'], '</b></td><td>', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), '</td><td>', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '</td><td>', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '</td><td>', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), ': ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 12), ', '), '</td><td>', if(empty(first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray('')))), '-', concat('<a href=\"', first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray(''))), '\">link</a>')), '</td></tr>')"
                     },
                     "Append_campaign_line": {
                       "type": "AppendToArrayVariable",
@@ -772,7 +799,7 @@
                         ]
                       },
                       "inputs": {
-                        "name": "CommentLines",
+                        "name": "CampaignRows",
                         "value": "@outputs('Campaign_line')"
                       }
                     }
@@ -790,7 +817,7 @@
                   "Succeeded"
                 ]
               },
-              "inputs": "@concat('<b>LOVI enrichment</b> (', string(length(variables('LoviCves'))), ' CVEs)<hr>', join(variables('CommentLines'), '<hr>'))"
+              "inputs": "@concat('<b>LOVI enrichment</b> (', string(length(variables('LoviCves'))), ' CVEs)<br><br><b>Risk</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Priority</th><th>Recommendation</th><th>EPSS</th><th>CVSS v3</th><th>CISA KEV</th><th>Exploited</th><th>Ransomware</th><th>First fixed version</th></tr>', join(variables('CommentLines'), ''), '</table><br><b>Threat context</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Threat actors</th><th>Malware</th><th>ATT&CK</th></tr>', join(variables('ThreatRows'), ''), '</table>', if(empty(variables('CampaignRows')), '', concat('<br><b>Ransomware campaigns</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>Campaign</th><th>Type</th><th>Actors</th><th>Uses incident CVEs</th><th>Techniques</th><th>Reference</th></tr>', join(variables('CampaignRows'), ''), '</table>')))"
             },
             "Add_comment": {
               "type": "Http",
@@ -955,6 +982,40 @@
                   "count": 3,
                   "interval": "PT10S"
                 }
+              }
+            },
+            "Init_ThreatRows": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_Campaigns": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "ThreatRows",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
+            },
+            "Init_CampaignRows": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_ThreatRows": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CampaignRows",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
               }
             }
           },
