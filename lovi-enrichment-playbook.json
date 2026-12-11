@@ -2,7 +2,7 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
   "metadata": {
-    "description": "LOVI incident enrichment playbook. On a new Sentinel incident it finds CVE/EUVD IDs, looks them up in LOVI (cve_multiple_search, cve_search, system41/tid), then adds a summary comment and LOVI-* tags to the incident. Reuses the LOVI login secrets in the Key Vault created by tokenRenewal.json."
+    "description": "LOVI incident enrichment playbook. On a new Sentinel incident it finds CVE/EUVD IDs and CPE strings, looks them up in LOVI (cve_multiple_search, cve_search, cpe_search, system41/tid), then adds a summary comment and LOVI-* tags to the incident. Reuses the LOVI login secrets in the Key Vault created by tokenRenewal.json."
   },
   "parameters": {
     "workspaceName": {
@@ -51,6 +51,27 @@
       "defaultValue": 3,
       "metadata": {
         "description": "Most ransomware campaign profiles (system41/tid) looked up per incident."
+      }
+    },
+    "maxCpes": {
+      "type": "int",
+      "defaultValue": 3,
+      "metadata": {
+        "description": "Most CPE strings looked up per incident."
+      }
+    },
+    "maxCpePages": {
+      "type": "int",
+      "defaultValue": 5,
+      "metadata": {
+        "description": "Most cpe_search result pages (30 CVEs each) read per CPE."
+      }
+    },
+    "maxCpeCves": {
+      "type": "int",
+      "defaultValue": 10,
+      "metadata": {
+        "description": "Most exploited or CISA KEV CVEs from CPE matches added to the full CVE lookup."
       }
     }
   },
@@ -126,6 +147,15 @@
           },
           "maxCampaigns": {
             "value": "[parameters('maxCampaigns')]"
+          },
+          "maxCpes": {
+            "value": "[parameters('maxCpes')]"
+          },
+          "maxCpePages": {
+            "value": "[parameters('maxCpePages')]"
+          },
+          "maxCpeCves": {
+            "value": "[parameters('maxCpeCves')]"
           }
         },
         "definition": {
@@ -154,6 +184,15 @@
             "sentinelApiVersion": {
               "type": "String",
               "defaultValue": "2023-02-01"
+            },
+            "maxCpes": {
+              "type": "Int"
+            },
+            "maxCpePages": {
+              "type": "Int"
+            },
+            "maxCpeCves": {
+              "type": "Int"
             }
           },
           "triggers": {
@@ -223,7 +262,7 @@
             "Raw_incident_text": {
               "type": "Compose",
               "runAfter": {
-                "Init_CampaignRows": [
+                "Init_CpeTotal": [
                   "Succeeded"
                 ]
               },
@@ -245,7 +284,7 @@
                   "Succeeded"
                 ]
               },
-              "inputs": "let t = toupper(base64_decode_tostring('@{base64(outputs('Incident_text'))}')); print id = extract_all(@'(CVE-\\d{4}-\\d{4,7}|EUVD-\\d{4}-\\d{4,7})', t) | mv-expand id to typeof(string) | distinct id | take 40"
+              "inputs": "let raw = base64_decode_tostring('@{base64(outputs('Incident_text'))}'); let t = toupper(raw); print id = array_concat(extract_all(@'(CVE-\\d{4}-\\d{4,7}|EUVD-\\d{4}-\\d{4,7})', t), extract_all(@'(?i)(cpe:2\\.3:[aho*]:[a-z0-9._~*:!?+%/-]+)', raw)) | mv-expand id to typeof(string) | distinct id | take 40"
             },
             "Find_IDs": {
               "type": "Http",
@@ -312,6 +351,9 @@
                   "Succeeded"
                 ],
                 "Filter_EUVD_IDs": [
+                  "Succeeded"
+                ],
+                "Filter_CPE_IDs": [
                   "Succeeded"
                 ]
               },
@@ -445,7 +487,7 @@
             "Any_CVE_IDs": {
               "type": "If",
               "runAfter": {
-                "Login_to_LOVI": [
+                "All_CVE_IDs": [
                   "Succeeded"
                 ]
               },
@@ -453,7 +495,7 @@
                 "and": [
                   {
                     "greater": [
-                      "@length(body('Filter_CVE_IDs'))",
+                      "@length(outputs('All_CVE_IDs'))",
                       0
                     ]
                   }
@@ -471,7 +513,7 @@
                       "baggage": "source=sentinel",
                       "Authorization": "Bearer @{body('Login_to_LOVI')?['access']}"
                     },
-                    "body": "@take(body('Filter_CVE_IDs'), parameters('maxCves'))"
+                    "body": "@outputs('All_CVE_IDs')"
                   },
                   "runtimeConfiguration": {
                     "secureData": {
@@ -789,7 +831,7 @@
                           "Succeeded"
                         ]
                       },
-                      "inputs": "@concat('<tr><td><b>', outputs('Profile')?['tid_campaign_name'], '</b></td><td>', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), '</td><td>', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '</td><td>', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), body('Filter_CVE_IDs')), ', ')), '</td><td>', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), ': ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 12), ', '), '</td><td>', if(empty(first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray('')))), '-', concat('<a href=\"', first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray(''))), '\">link</a>')), '</td></tr>')"
+                      "inputs": "@concat('<tr><td><b>', outputs('Profile')?['tid_campaign_name'], '</b></td><td>', join(coalesce(outputs('Profile')?['tid_malware_families'], json('[]')), ', '), '</td><td>', if(empty(body('Select_campaign_actors')), 'none', join(body('Select_campaign_actors'), ', ')), '</td><td>', if(empty(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), outputs('All_CVE_IDs'))), 'none', join(intersection(coalesce(outputs('Profile')?['tid_tags'], json('[]')), outputs('All_CVE_IDs')), ', ')), '</td><td>', string(length(union(body('Select_technique_ids'), body('Select_technique_ids')))), ': ', join(take(union(body('Select_technique_ids'), body('Select_technique_ids')), 12), ', '), '</td><td>', if(empty(first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray('')))), '-', concat('<a href=\"', first(union(coalesce(outputs('Profile')?['tid_references'], json('[]')), createArray(''))), '\">link</a>')), '</td></tr>')"
                     },
                     "Append_campaign_line": {
                       "type": "AppendToArrayVariable",
@@ -817,7 +859,7 @@
                   "Succeeded"
                 ]
               },
-              "inputs": "@concat('<b>LOVI enrichment</b> (', string(length(variables('LoviCves'))), ' CVEs)<br><br><b>Risk</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Priority</th><th>Recommendation</th><th>EPSS</th><th>CVSS v3</th><th>CISA KEV</th><th>Exploited</th><th>Ransomware</th><th>First fixed version</th></tr>', join(variables('CommentLines'), ''), '</table><br><b>Threat context</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Threat actors</th><th>Malware</th><th>ATT&CK</th></tr>', join(variables('ThreatRows'), ''), '</table>', if(empty(variables('CampaignRows')), '', concat('<br><b>Ransomware campaigns</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>Campaign</th><th>Type</th><th>Actors</th><th>Uses incident CVEs</th><th>Techniques</th><th>Reference</th></tr>', join(variables('CampaignRows'), ''), '</table>')))"
+              "inputs": "@concat('<b>LOVI enrichment</b> (', string(length(variables('LoviCves'))), ' CVEs', if(empty(variables('CpeRows')), '', concat(', ', string(length(variables('CpeRows'))), ' CPEs')), ')<br><br>', if(empty(variables('CpeRows')), '', concat('<b>CPE matches</b> (exploited or CISA KEV CVEs are also looked up below)<table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CPE</th><th>CVEs</th><th>Exploited</th><th>CISA KEV</th><th>Malware-linked</th><th>Exploited / KEV CVEs (threat score)</th></tr>', join(variables('CpeRows'), ''), '</table><br>')), if(empty(variables('CommentLines')), '', concat('<b>Risk</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Priority</th><th>Recommendation</th><th>EPSS</th><th>CVSS v3</th><th>CISA KEV</th><th>Exploited</th><th>Ransomware</th><th>First fixed version</th></tr>', join(variables('CommentLines'), ''), '</table><br><b>Threat context</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>CVE</th><th>Threat actors</th><th>Malware</th><th>ATT&CK</th></tr>', join(variables('ThreatRows'), ''), '</table>')), if(empty(variables('CampaignRows')), '', concat('<br><b>Ransomware campaigns</b><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>Campaign</th><th>Type</th><th>Actors</th><th>Uses incident CVEs</th><th>Techniques</th><th>Reference</th></tr>', join(variables('CampaignRows'), ''), '</table>')))"
             },
             "Add_comment": {
               "type": "Http",
@@ -907,7 +949,7 @@
                   "Succeeded"
                 ]
               },
-              "inputs": "@createArray('LOVI-Enriched', if(empty(body('Filter_exploited')), '', 'LOVI-Exploited'), if(empty(body('Filter_KEV')), '', 'LOVI-KEV'), if(empty(body('Filter_ransomware')), '', 'LOVI-Ransomware'), if(empty(body('Filter_very_high')), '', 'LOVI-VeryHighPriority'))"
+              "inputs": "@createArray('LOVI-Enriched', if(empty(body('Filter_exploited')), '', 'LOVI-Exploited'), if(empty(body('Filter_KEV')), '', 'LOVI-KEV'), if(empty(body('Filter_ransomware')), '', 'LOVI-Ransomware'), if(empty(body('Filter_very_high')), '', 'LOVI-VeryHighPriority'), if(empty(variables('CpeRows')), '', 'LOVI-CPE'))"
             },
             "Filter_label_names": {
               "type": "Query",
@@ -1017,6 +1059,409 @@
                   }
                 ]
               }
+            },
+            "Init_CpeRows": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CampaignRows": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpeRows",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
+            },
+            "Init_CpeCveIds": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CpeRows": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpeCveIds",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
+            },
+            "Init_CpeResults": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CpeCveIds": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpeResults",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              }
+            },
+            "Init_CpeUrl": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CpeResults": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpeUrl",
+                    "type": "string",
+                    "value": ""
+                  }
+                ]
+              }
+            },
+            "Init_CpePage": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CpeUrl": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpePage",
+                    "type": "integer",
+                    "value": 0
+                  }
+                ]
+              }
+            },
+            "Init_CpeTotal": {
+              "type": "InitializeVariable",
+              "runAfter": {
+                "Init_CpePage": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CpeTotal",
+                    "type": "integer",
+                    "value": 0
+                  }
+                ]
+              }
+            },
+            "Filter_CPE_IDs": {
+              "type": "Query",
+              "runAfter": {
+                "Select_IDs": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "from": "@body('Select_IDs')",
+                "where": "@startsWith(toLower(item()), 'cpe:')"
+              }
+            },
+            "For_each_CPE": {
+              "type": "Foreach",
+              "runAfter": {
+                "Login_to_LOVI": [
+                  "Succeeded"
+                ]
+              },
+              "foreach": "@take(body('Filter_CPE_IDs'), parameters('maxCpes'))",
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
+              "actions": {
+                "Reset_CpeResults": {
+                  "type": "SetVariable",
+                  "inputs": {
+                    "name": "CpeResults",
+                    "value": []
+                  }
+                },
+                "Reset_CpePage": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Reset_CpeResults": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CpePage",
+                    "value": 0
+                  }
+                },
+                "Reset_CpeTotal": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Reset_CpePage": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CpeTotal",
+                    "value": 0
+                  }
+                },
+                "Set_first_page_url": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Reset_CpeTotal": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CpeUrl",
+                    "value": "@{parameters('loviBaseUrl')}/cpe_search/?cpe_query=@{encodeUriComponent(items('For_each_CPE'))}"
+                  }
+                },
+                "Read_CPE_pages": {
+                  "type": "Until",
+                  "runAfter": {
+                    "Set_first_page_url": [
+                      "Succeeded"
+                    ]
+                  },
+                  "expression": "@or(empty(variables('CpeUrl')), greaterOrEquals(variables('CpePage'), parameters('maxCpePages')))",
+                  "limit": {
+                    "count": 20,
+                    "timeout": "PT10M"
+                  },
+                  "actions": {
+                    "Get_CPE_page": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "GET",
+                        "uri": "@variables('CpeUrl')",
+                        "headers": {
+                          "Accept": "application/json",
+                          "baggage": "source=sentinel",
+                          "Authorization": "Bearer @{body('Login_to_LOVI')?['access']}"
+                        }
+                      },
+                      "runtimeConfiguration": {
+                        "secureData": {
+                          "properties": [
+                            "inputs"
+                          ]
+                        }
+                      }
+                    },
+                    "Merge_CPE_results": {
+                      "type": "Compose",
+                      "runAfter": {
+                        "Get_CPE_page": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": "@union(variables('CpeResults'), coalesce(body('Get_CPE_page')?['results'], json('[]')))"
+                    },
+                    "Set_CpeResults": {
+                      "type": "SetVariable",
+                      "runAfter": {
+                        "Merge_CPE_results": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CpeResults",
+                        "value": "@outputs('Merge_CPE_results')"
+                      }
+                    },
+                    "Set_CpeTotal": {
+                      "type": "SetVariable",
+                      "runAfter": {
+                        "Set_CpeResults": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CpeTotal",
+                        "value": "@int(coalesce(body('Get_CPE_page')?['count'], 0))"
+                      }
+                    },
+                    "Set_next_page_url": {
+                      "type": "SetVariable",
+                      "runAfter": {
+                        "Set_CpeTotal": [
+                          "Succeeded",
+                          "Failed",
+                          "Skipped"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CpeUrl",
+                        "value": "@{if(equals(outputs('Get_CPE_page')?['statusCode'], 200), coalesce(body('Get_CPE_page')?['next'], ''), '')}"
+                      }
+                    },
+                    "Next_page_number": {
+                      "type": "IncrementVariable",
+                      "runAfter": {
+                        "Set_next_page_url": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "CpePage",
+                        "value": 1
+                      }
+                    }
+                  }
+                },
+                "Filter_CPE_exploited": {
+                  "type": "Query",
+                  "runAfter": {
+                    "Read_CPE_pages": [
+                      "Succeeded",
+                      "Failed"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@variables('CpeResults')",
+                    "where": "@equals(item()?['is_exploit_active'], true)"
+                  }
+                },
+                "Filter_CPE_KEV": {
+                  "type": "Query",
+                  "runAfter": {
+                    "Read_CPE_pages": [
+                      "Succeeded",
+                      "Failed"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@variables('CpeResults')",
+                    "where": "@equals(item()?['is_cisa'], true)"
+                  }
+                },
+                "Filter_CPE_malware": {
+                  "type": "Query",
+                  "runAfter": {
+                    "Read_CPE_pages": [
+                      "Succeeded",
+                      "Failed"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@variables('CpeResults')",
+                    "where": "@equals(item()?['is_known_malware_associated'], true)"
+                  }
+                },
+                "Filter_CPE_priority": {
+                  "type": "Query",
+                  "runAfter": {
+                    "Read_CPE_pages": [
+                      "Succeeded",
+                      "Failed"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@variables('CpeResults')",
+                    "where": "@or(equals(item()?['is_exploit_active'], true), equals(item()?['is_cisa'], true))"
+                  }
+                },
+                "Select_CPE_priority_ids": {
+                  "type": "Select",
+                  "runAfter": {
+                    "Filter_CPE_priority": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@body('Filter_CPE_priority')",
+                    "select": "@item()?['cve_id']"
+                  }
+                },
+                "Select_CPE_priority_labels": {
+                  "type": "Select",
+                  "runAfter": {
+                    "Filter_CPE_priority": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@body('Filter_CPE_priority')",
+                    "select": "@concat(item()?['cve_id'], ' (', string(coalesce(item()?['t_score'], '-')), ')')"
+                  }
+                },
+                "CPE_line": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Filter_CPE_exploited": [
+                      "Succeeded"
+                    ],
+                    "Filter_CPE_KEV": [
+                      "Succeeded"
+                    ],
+                    "Filter_CPE_malware": [
+                      "Succeeded"
+                    ],
+                    "Select_CPE_priority_labels": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": "@concat('<tr><td><code>', items('For_each_CPE'), '</code></td><td>', if(greater(variables('CpeTotal'), length(variables('CpeResults'))), concat(string(length(variables('CpeResults'))), ' of ', string(variables('CpeTotal'))), string(length(variables('CpeResults')))), '</td><td>', string(length(body('Filter_CPE_exploited'))), '</td><td>', string(length(body('Filter_CPE_KEV'))), '</td><td>', string(length(body('Filter_CPE_malware'))), '</td><td>', if(empty(body('Select_CPE_priority_labels')), 'none', join(take(body('Select_CPE_priority_labels'), 15), ', ')), '</td></tr>')"
+                },
+                "Append_CPE_line": {
+                  "type": "AppendToArrayVariable",
+                  "runAfter": {
+                    "CPE_line": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CpeRows",
+                    "value": "@outputs('CPE_line')"
+                  }
+                },
+                "Merge_CPE_CVE_ids": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Select_CPE_priority_ids": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": "@union(variables('CpeCveIds'), body('Select_CPE_priority_ids'))"
+                },
+                "Set_CpeCveIds": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Merge_CPE_CVE_ids": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "CpeCveIds",
+                    "value": "@outputs('Merge_CPE_CVE_ids')"
+                  }
+                }
+              }
+            },
+            "All_CVE_IDs": {
+              "type": "Compose",
+              "runAfter": {
+                "For_each_CPE": [
+                  "Succeeded",
+                  "Failed"
+                ]
+              },
+              "inputs": "@take(union(body('Filter_CVE_IDs'), take(variables('CpeCveIds'), parameters('maxCpeCves'))), parameters('maxCves'))"
             }
           },
           "outputs": {}
